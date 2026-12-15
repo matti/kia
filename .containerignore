@@ -1,0 +1,10 @@
+*
+!requirements.txt
+!kia.py
+!dashboard.py
+!remote.py
+!streetmap.py
+!mapdata.py
+!parking.py
+!server.py
+!commands.py

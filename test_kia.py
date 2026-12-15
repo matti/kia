@@ -1,0 +1,222 @@
+import io
+import json
+import os
+import re
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from hyundai_kia_connect_api import Token, Vehicle, VehicleManager
+from hyundai_kia_connect_api.const import ENGINE_TYPES, ORDER_STATUS
+
+import kia
+import client
+from dashboard import CAR, age, dashboard, gauge
+
+VIN = "ABCDEFGH123456789"
+ENTRY = f"driver@example.org\n{VIN}\npassword with spaces\n\n"
+
+
+class CliTest(unittest.TestCase):
+    def setUp(self):
+        self.car = Vehicle(id="one", VIN=VIN, engine_type=ENGINE_TYPES.EV,
+                           ccu_ccs2_protocol_support=0)
+        self.vm = Mock(pin="", vehicles={"one": self.car, "two": Vehicle(id="two")})
+        self.vm.check_action_status.return_value = ORDER_STATUS.SUCCESS
+        self.manager = self.enterContext(patch("kia.VehicleManager", return_value=self.vm))
+        self.enterContext(patch("kia.time.sleep"))
+
+    def invoke(self, *args, entry=ENTRY):
+        output, error = io.StringIO(), io.StringIO()
+        with redirect_stdout(output), redirect_stderr(error):
+            args = kia.parse_args(args)
+            code = client.render(args, kia.execute(args, io.StringIO(entry)))
+        self.assertNotIn(VIN, output.getvalue() + error.getvalue())
+        self.assertNotIn("password with spaces", output.getvalue() + error.getvalue())
+        return code, output.getvalue(), error.getvalue()
+
+    def test_preview_offline(self):
+        for command in [("heat", "22,5", "--defrost"), ("heat", "stop")]:
+            code, out, _ = self.invoke(*command, "--dry-run", entry="")
+            self.assertEqual(code, 0)
+            self.assertIn("nothing sent", out)
+        self.manager.assert_not_called()
+
+    def test_bad_args_never_connect(self):
+        for args in [("heat",), ("heat", "23.1"), ("heat", "nan"), ("heat", "32"),
+                     ("heat", "13.5"), ("heat", "23", "--minutes", "0"),
+                     ("heat", "stop", "--defrost"), ("heat", "stop", "--minutes", "5"),
+                     ("stop",), ("heat", "22", "--dry")]:
+            with self.subTest(args=args), self.assertRaises(SystemExit):
+                self.invoke(*args)
+        self.manager.assert_not_called()
+
+    def test_missing_credentials(self):
+        self.assertEqual(self.invoke("status", entry="")[0], 1)
+        self.manager.assert_not_called()
+
+    def test_no_fallback_to_another_car(self):
+        self.vm.vehicles = {"two": Vehicle(id="two", VIN="X" * 17)}
+        self.assertEqual(self.invoke("heat", "23")[0], 1)
+        self.vm.start_climate.assert_not_called()
+
+    def test_disabled_or_duplicate_vehicle(self):
+        self.car.enabled = False
+        self.assertEqual(self.invoke("heat", "stop")[0], 1)
+        self.car.enabled = True
+        self.vm.vehicles["two"].VIN = VIN
+        self.assertEqual(self.invoke("heat", "stop")[0], 1)
+        self.vm.stop_climate.assert_not_called()
+
+    def test_ev_and_pin_check(self):
+        self.car.engine_type = ENGINE_TYPES.ICE
+        self.assertEqual(self.invoke("heat", "22")[0], 1)
+        self.car.engine_type = ENGINE_TYPES.EV
+        self.car.ccu_ccs2_protocol_support = 1
+        self.assertEqual(self.invoke("heat", "22")[0], 1)
+        self.vm.start_climate.assert_not_called()
+
+    def test_cached_reads(self):
+        self.car.odometer = (100, "mi")
+        self.car.ev_battery_percentage = 0
+        self.car.air_control_is_on = 3
+        code, out, _ = self.invoke("status", "--json")
+        self.assertEqual(code, 0)
+        data = json.loads(out)
+        self.assertEqual(data["km"], 160.934)
+        self.assertIs(data["blower_on"], True)
+        self.assertEqual(data["battery_percent"], 0)
+        self.assertIsNone(data["defrost_on"])
+        self.vm.update_vehicle_with_cached_state.assert_called_once_with("one")
+        self.assertEqual(self.invoke("km")[1], "160.934\n")
+        self.vm.force_refresh_vehicle_state.assert_not_called()
+        self.vm.start_climate.assert_not_called()
+        self.vm.stop_climate.assert_not_called()
+
+    def test_unavailable_km(self):
+        self.assertEqual(self.invoke("km")[0], 1)
+        self.car.odometer = (42, None)
+        self.assertEqual(self.invoke("km")[0], 1)
+
+    def test_confirmation_does_not_resend(self):
+        self.vm.check_action_status.side_effect = [
+            ORDER_STATUS.UNKNOWN, ORDER_STATUS.PENDING, ORDER_STATUS.SUCCESS,
+        ]
+        code, out, _ = self.invoke("heat", "23.5", "--defrost", "--minutes", "10")
+        self.assertEqual(code, 0)
+        self.assertIn("confirmed", out)
+        self.vm.start_climate.assert_called_once()
+        car_id, options = self.vm.start_climate.call_args.args
+        self.assertEqual((car_id, options.set_temp, options.defrost, options.duration),
+                         ("one", 23.5, True, 10))
+        self.vm.stop_climate.assert_not_called()
+
+    def test_rejected_stop(self):
+        self.vm.check_action_status.return_value = ORDER_STATUS.FAILED
+        self.assertEqual(self.invoke("heat", "stop")[0], 1)
+        self.vm.stop_climate.assert_called_once_with("one")
+        self.vm.start_climate.assert_not_called()
+
+    def test_unknown_outcome(self):
+        for state in [ORDER_STATUS.PENDING, ORDER_STATUS.TIMEOUT, ORDER_STATUS.UNKNOWN]:
+            self.vm.check_action_status.return_value = state
+            self.assertEqual(self.invoke("heat", "stop")[0], 3)
+        self.vm.stop_climate.return_value = None
+        self.assertEqual(self.invoke("heat", "stop")[0], 3)
+
+    def test_error_redaction(self):
+        self.vm.start_climate.side_effect = RuntimeError(ENTRY)
+        self.assertEqual(self.invoke("heat", "23")[0], 3)
+        self.vm.check_and_refresh_token.side_effect = RuntimeError(ENTRY)
+        self.assertEqual(self.invoke("status")[0], 1)
+
+    def test_signin_redirect_never_sends_heat(self):
+        self.vm.check_and_refresh_token.side_effect = kia.AuthenticationRedirectError(ENTRY)
+        code, _, error = self.invoke("heat", "25")
+        self.assertEqual(code, 1)
+        self.assertIn("No command sent", error)
+        self.vm.check_and_refresh_token.assert_called_once()
+        self.vm.start_climate.assert_not_called()
+
+    def test_session_reuse_and_expiry(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "session"
+        self.enterContext(patch.dict(os.environ, KIA_SESSION=str(path)))
+        self.vm.token = Token("driver@example.org", "password with spaces", pin="9881",
+                              access_token="grant", device_id="device", refresh_token="refresh",
+                              valid_until=datetime.now(UTC) + timedelta(minutes=5))
+        self.assertEqual(self.invoke("status")[0], 0)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(set(json.loads(path.read_text())),
+                         {"owner", "device_id", "access_token", "valid_until"})
+        self.assertIsNone(kia.load_session(path, "other"))
+        self.invoke("status")
+        self.assertEqual(self.manager.call_args.kwargs["token"].access_token, "grant")
+        self.vm.token.valid_until = datetime.now(UTC) - timedelta(minutes=1)
+        kia.save_session(path, "owner", self.vm.token)
+        self.assertIsNone(kia.load_session(path, "owner"))
+        path.write_text("{")
+        self.assertIsNone(kia.load_session(path, "owner"))
+
+    def test_dashboard_only_for_interactive_status(self):
+        with patch.dict(os.environ, KIA_COLUMNS="80", NO_COLOR=""):
+            self.assertIn("\033[", self.invoke("status")[1])
+            self.assertNotIn("\033[", self.invoke("status", "--plain")[1])
+            self.assertIsNone(json.loads(self.invoke("status", "--json")[1])["plugged_in"])
+        with patch.dict(os.environ, KIA_COLUMNS="80", NO_COLOR="1"):
+            self.assertNotIn("\033[", self.invoke("status")[1])
+            self.assertIn("\033[", self.invoke("status", "--color")[1])
+        with patch.dict(os.environ, KIA_COLUMNS="0"):
+            self.assertNotIn("\033[", self.invoke("status")[1])
+
+    def test_layout_and_cable_state(self):
+        self.car.odometer = (42424.2, "km")
+        self.car.ev_battery_is_charging = False
+        self.car.ev_battery_percentage = 75
+        self.car.ev_driving_range = (291, "km")
+        self.car.last_updated_at = datetime(2026, 12, 15, 7, 40, tzinfo=UTC)
+        data = kia.snapshot(self.car, "status")
+        now = self.car.last_updated_at.timestamp() + 3900
+        self.assertIn("1h 05m ago", age(data["updated"], now))
+        self.assertEqual({len(row) for row in CAR}, {36})
+        for width in (36, 38, 48, 69, 70, 80, 120):
+            output = dashboard(data, width, now)
+            plain = re.sub(r"\033\[[0-9;]*m", "", output)
+            self.assertLess(max(map(len, plain.splitlines())), width)
+            self.assertEqual("▀" in plain, width >= 70)
+            for value in ("75%", "291 km", "42 424.2 km", "Cable ?", "Charging off"):
+                self.assertIn(value, plain)
+
+    def test_gauge_boundaries(self):
+        self.assertEqual(gauge(None, 28).count("·"), 28)
+        self.assertIn("255;101;121", gauge(5, 28))
+        for percent in (0, 1, 25, 99, 100):
+            self.assertEqual(gauge(percent, 28).count("▊"), 28)
+
+    def test_real_library_legacy_ev_payloads(self):
+        # Exercise the actual EU serializer, replacing its HTTP transport.
+        vm = VehicleManager(region=1, brand=1, username="test", password="test",
+                            pin="", language="fi")
+        vm.token = Token("test", "test", access_token="test")
+        vm.vehicles = {"one": self.car}
+        vm.api.session = Mock()
+        post = vm.api.session.post
+        post.return_value.json.return_value = {"retCode": "S", "msgId": "id"}
+        args = kia.parse_args(["heat", "23", "--defrost"])
+        self.assertEqual(kia.send(vm, self.car, kia.plan(args)), "id")
+        post.assert_called_once()
+        self.assertTrue(post.call_args.args[0].endswith("/vehicles/one/control/temperature"))
+        body = post.call_args.kwargs["json"]
+        self.assertEqual((body["action"], body["tempCode"], body["unit"]),
+                         ("start", "12H", "C"))
+        self.assertEqual(body["options"]["igniOnDuration"], 5)
+        self.assertTrue(body["options"]["defrost"])
+        self.assertEqual(kia.send(vm, self.car, {"command": "stop"}), "id")
+        self.assertEqual(post.call_count, 2)
+        self.assertEqual(post.call_args.kwargs["json"]["action"], "stop")
+
+
+if __name__ == "__main__":
+    unittest.main()

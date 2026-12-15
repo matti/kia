@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+key=(service kia-connect application kia-cli)
+function reload_kiad() {
+    systemctl --user restart kiad.service
+}
+if [[ ${1-} == pin ]]; then
+    if (( $# != 1 )); then echo 'Usage: kia pin' >&2; exit 2; fi
+    mapfile -t fields < <(secret-tool lookup "${key[@]}")
+    if (( ${#fields[@]} != 4 )); then echo 'Run kia setup first.' >&2; exit 1; fi
+    IFS= read -rsp 'Remote PIN (empty to remove): ' pin
+    printf '\n'
+    if [[ ! $pin =~ ^[0-9]*$ ]]; then echo 'Use a numeric PIN.' >&2; exit 2; fi
+    printf '%s\n' "${fields[@]:0:3}" "$pin" |
+        secret-tool store --label='Kia Connect (kia CLI)' "${key[@]}"
+    reload_kiad
+    echo 'Updated the remote PIN in the desktop keyring.'
+    exit 0
+fi
+if [[ ${1-} == setup ]]; then
+    if (( $# != 1 )); then
+        echo 'Usage: kia setup (enter credentials at the prompts)' >&2
+        exit 2
+    fi
+    IFS= read -rp 'Kia account email: ' account
+    IFS= read -rp 'VIN: ' vin
+    vin=${vin^^}
+    IFS= read -rsp 'Kia password: ' password
+    printf '\n'
+    IFS= read -rsp 'Remote PIN (leave blank for the e-Soul): ' pin
+    printf '\n'
+    if [[ -z $account || -z $password || ! $vin =~ ^[A-HJ-NPR-Z0-9]{17}$ || ! $pin =~ ^[0-9]*$ ]]; then
+        echo 'Check the account, password, 17-character VIN and optional numeric PIN.' >&2
+        exit 2
+    fi
+    printf '%s\n%s\n%s\n%s\n' "$account" "$vin" "$password" "$pin" |
+        secret-tool store --label='Kia Connect (kia CLI)' "${key[@]}"
+    reload_kiad
+    echo 'Saved to the desktop keyring. Run kia status to check the connection.'
+    exit 0
+fi
+
+if [[ ${1-} != serve || $# != 1 ]]; then
+    echo 'Usage: kiad serve|setup|pin' >&2
+    exit 2
+fi
+umask 077
+runtime=${XDG_RUNTIME_DIR:?}/kiad
+install -d -m 700 "$runtime"
+exec 9<"$runtime"
+flock -n 9 || { echo 'kiad is already running.' >&2; exit 1; }
+secret-tool lookup "${key[@]}" | podman run --pull=never --rm -i \
+    --name kia-server --userns=keep-id --read-only --cap-drop=all \
+    --security-opt=no-new-privileges --log-driver=none --init \
+    -v "$runtime:/run/kiad:Z" -v kia-parking-data:/data:U -v kia-map:/maps:ro,z \
+    --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777 -e KIA_SESSION=/tmp/session \
+    localhost/kia:local

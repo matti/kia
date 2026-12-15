@@ -1,0 +1,6 @@
+#!/usr/bin/env python3
+"""Kia terminal client entry point."""
+import sys
+from client import main
+
+sys.exit(main(sys.argv[1:]))

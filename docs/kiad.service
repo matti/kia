@@ -1,0 +1,16 @@
+[Unit]
+Description=Kia Connect service and parking history
+PartOf=graphical-session.target
+ConditionFileIsExecutable=%h/.local/bin/kiad
+
+[Service]
+Type=exec
+UMask=0077
+ExecStart=%h/.local/bin/kiad serve
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=30
+LimitCORE=0
+
+[Install]
+WantedBy=graphical-session.target

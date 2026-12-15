@@ -1,0 +1,186 @@
+"""Shared CLI grammar. Both ends validate every command independently."""
+import argparse
+from datetime import datetime, time as clock
+from zoneinfo import ZoneInfo
+
+HELSINKI = ZoneInfo("Europe/Helsinki")
+DAYS = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
+SEATS = {"driver": "front_left_seat", "passenger": "front_right_seat",
+         "rear-left": "rear_left_seat", "rear-right": "rear_right_seat"}
+LEVELS = {"off": 2, "cool-low": 3, "cool-med": 4, "cool-high": 5,
+          "low": 6, "med": 7, "high": 8}
+
+
+def temperature(text):
+    if text == "stop":
+        return text
+    value = float(text.replace(",", "."))
+    if not 14 <= value <= 31.5 or not (value * 2).is_integer():
+        raise argparse.ArgumentTypeError("use 14 to 31.5 °C in 0.5 °C steps")
+    return value
+
+
+def parse_args(argv):
+    if argv and argv[0] == "details":
+        argv = ["status", *argv[1:]]
+    parser = argparse.ArgumentParser(
+        prog="kia", description="Kia Connect EU • e-Soul",
+        epilog="Use kia setup for the account and VIN. Use kia pin for the optional remote PIN.",
+        allow_abbrev=False,
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, description in (
+        ("server", "Show service and parking collector health"),
+        ("status", "Show cached vehicle status without forcing a refresh"),
+        ("km", "Read the cached odometer in kilometres"),
+        ("heat", "Set cabin temperature or stop with 'kia heat stop'"),
+    ):
+        sub = commands.add_parser(name, help=description, allow_abbrev=False)
+        sub.add_argument("--json", action="store_true", help="Print structured output")
+        if name == "status":
+            sub.add_argument("--refresh", action="store_true", help="Request a fresh status (wakes car)")
+            style = sub.add_mutually_exclusive_group()
+            style.add_argument("--plain", action="store_true", help="Use the plain text list")
+            style.add_argument("--color", action="store_true", help="Force the color dashboard")
+        if name == "heat":
+            sub.add_argument("--dry-run", action="store_true", help="Preview offline")
+            sub.add_argument("celsius", type=temperature, metavar="°C|stop",
+                             help="Target in °C, e.g. 23, or stop")
+            sub.add_argument("--defrost", action="store_true", help="Request windshield defrost")
+            sub.add_argument("--wheel", action="store_true", help="Request steering wheel heat")
+            sub.add_argument("--rear", action="store_true", help="Request rear window heat")
+            sub.add_argument("--seat", metavar=("SEAT", "LEVEL"), nargs=2, action="append",
+                             help="E.g. --seat driver high. Repeat for more seats")
+            sub.add_argument("--minutes", type=int, choices=range(1, 31),
+                             metavar="1-30", help="Requested duration in minutes (default 5)")
+    add_commands(commands)
+    args = parser.parse_args(argv)
+    validate(parser, args)
+    if args.command == "heat" and args.celsius == "stop":
+        if args.defrost or args.wheel or args.rear or args.seat or args.minutes is not None:
+            parser.error("kia heat stop does not accept heating options")
+        args.command = "stop"
+    return args
+
+
+def plan(args):
+    if args.command not in ("heat", "stop"):
+        return {key: value for key, value in vars(args).items()
+                if key not in ("dry_run", "json") and value is not None}
+    request = {"command": args.command}
+    if args.command == "heat":
+        request.update(celsius=args.celsius, minutes=args.minutes or 5, defrost=args.defrost,
+                       wheel=args.wheel, rear=args.rear, seats=dict(args.seat or []))
+    return request
+
+
+def days(text):
+    if text == "daily":
+        return list(range(7))
+    try:
+        return sorted({DAYS.index(day.lower()) for day in text.split(",")})
+    except ValueError:
+        raise argparse.ArgumentTypeError("use daily or e.g. mon,tue,wed,thu,fri") from None
+
+
+def period(text):
+    for fmt in ("%Y-%m-%d", "%Y-%m"):
+        try:
+            return datetime.strptime(text, fmt).strftime(fmt)
+        except ValueError:
+            pass
+    raise argparse.ArgumentTypeError("use YYYY-MM-DD or YYYY-MM")
+
+
+def add_commands(commands):
+    def command(name, description, *, read=False, parent=commands):
+        sub = parent.add_parser(name, help=description, allow_abbrev=False)
+        sub.add_argument("--json", action="store_true", help="Print structured output")
+        if not read:
+            sub.add_argument("--dry-run", action="store_true", help="Preview offline")
+        return sub
+
+    charge = command("charge", "Show charging status, start, stop or set limits")
+    charge.add_argument("action", choices=("status", "start", "stop", "limit"),
+                        default="status", nargs="?")
+    charge.add_argument("ac", type=int, nargs="?", help="AC target percentage for limit")
+    charge.add_argument("dc", type=int, nargs="?", help="DC target, defaults to AC")
+
+    command("lock", "Lock the doors")
+    command("unlock", "Unlock the doors")
+    command("lights", "Flash hazard lights")
+    command("horn", "Sound horn and flash hazard lights")
+    command("windows", "Control all windows").add_argument("action", choices=("open", "close", "vent"))
+    command("port", "Control the charging door").add_argument("action", choices=("open", "close"))
+    command("valet", "Switch valet mode").add_argument("action", choices=("on", "off"))
+    nav = command("navigate", "Send a destination to the car")
+    nav.add_argument("latitude", type=float)
+    nav.add_argument("longitude", type=float)
+    nav.add_argument("name", nargs="?", default="Destination")
+
+    schedule = command("schedule", "View or change departures and charging times", read=True)
+    modes = schedule.add_subparsers(dest="action")
+    heat = command("heat", "Set a departure time or disable a slot", parent=modes)
+    heat.add_argument("start", help="Departure HH:MM or off")
+    heat.add_argument("target", nargs="?", type=float, help="Scheduled temperature in °C")
+    heat.add_argument("--slot", type=int, choices=(1, 2), default=1)
+    heat.add_argument("--days", type=days, help="daily (default) or e.g. mon,wed,fri")
+    heat.add_argument("--defrost", action="store_true")
+    power = command("charge", "Set an off-peak window or disable it", parent=modes)
+    power.add_argument("start", help="HH:MM or off")
+    power.add_argument("end", nargs="?", help="HH:MM")
+    power.add_argument("--prefer", action="store_true", help="Also allow charging outside this window")
+
+    location = command("location", "Request the car's GPS position (may wake the car)", read=True)
+    feed = location.add_mutually_exclusive_group()
+    feed.add_argument("--cached", action="store_true", help="Use the last known position without waking the car")
+    feed.add_argument("--vehicle", action="store_true", help="Use only the GPS point in cached vehicle status")
+    location.add_argument("--zoom", type=int, choices=range(14, 19), default=16,
+                          help="Map zoom (default 16, increase for a closer view)")
+    style = location.add_mutually_exclusive_group()
+    style.add_argument("--plain", action="store_true", help="Coordinates and time only")
+    style.add_argument("--color", action="store_true", help="Force a color map")
+    trips = command("trips", "Show day or month trip history", read=True)
+    trips.add_argument("period", type=period, nargs="?", default=datetime.now(HELSINKI).date().isoformat())
+
+
+def validate(parser, args):
+    if args.command == "heat" and args.seat:
+        for seat, level in args.seat:
+            if seat not in SEATS or level not in LEVELS:
+                parser.error("use --seat driver|passenger|rear-left|rear-right "
+                             "off|low|med|high|cool-low|cool-med|cool-high")
+    if args.command == "charge":
+        if args.action == "limit":
+            if args.dc is None:
+                args.dc = args.ac
+            if any(x not in range(10, 101, 10) for x in (args.ac, args.dc)):
+                parser.error("use kia charge limit AC [DC] in steps of 10 percent")
+        elif args.ac is not None or (args.action == "status" and args.dry_run):
+            parser.error("use kia charge [status|start|stop] or kia charge limit AC [DC]")
+    elif args.command == "navigate":
+        if not (-90 <= args.latitude <= 90 and -180 <= args.longitude <= 180):
+            parser.error("invalid latitude or longitude")
+        if not args.name.isprintable():
+            parser.error("use a printable destination name")
+    elif args.command == "schedule" and args.action:
+        if args.start == "off":
+            if (args.action == "heat" and (args.target is not None or args.days or args.defrost)
+                    or args.action == "charge" and (args.end or args.prefer)):
+                parser.error("off does not accept additional settings")
+            return
+        times = [args.start]
+        if args.action == "charge":
+            times.append(args.end)
+            if args.end == args.start:
+                parser.error("use different start and end times")
+        else:
+            if args.target is None or not 17 <= args.target <= 27 or not (args.target * 2).is_integer():
+                parser.error("Kia scheduled departures encode 17 to 27 °C in half-degree steps")
+            args.days = args.days or list(range(7))
+        for value in times:
+            try:
+                if not value or len(value) != 5 or clock.fromisoformat(value).strftime("%H:%M") != value:
+                    raise ValueError
+            except ValueError:
+                parser.error("use HH:MM in 24-hour time")
