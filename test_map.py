@@ -15,7 +15,7 @@ from hyundai_kia_connect_api import Vehicle
 import kia
 import remote
 from dashboard import detail_rows
-from streetmap import Map, WATER, location, project, safe_name
+from streetmap import Map, WATER, location, mobile_map, project, safe_name
 
 
 class MapTest(unittest.TestCase):
@@ -42,6 +42,14 @@ class MapTest(unittest.TestCase):
                    (xi, 2**14 - yi - 1, gzip.compress(payload)))
         db.commit()
         db.close()
+
+    def test_mobile_map_reads_local_labels(self):
+        self.assertIsNone(mobile_map(self.data, self.root))
+        self.tile()
+        with patch("requests.Session.request", side_effect=AssertionError):
+            result = mobile_map(self.data, self.root)
+        self.assertEqual(result["labels"][0][-1], "Main Street")
+        json.dumps(result, allow_nan=False)
 
     def test_map_center_north_and_no_network(self):
         self.tile()

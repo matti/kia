@@ -235,3 +235,58 @@ def location(data, columns, lines, zoom, color, root=Path("/maps")):
     else:
         rows.extend([f"{lat:.6f}, {lon:.6f}", "No local map coverage."])
     return "\n".join(" " + row for row in rows)
+
+
+class MobileMap:
+    """Collect vector paths for an 800 m square around the car."""
+    w, h, metres = 800, 400, 1
+
+    def __init__(self):
+        self.features = []
+        self.labels = {}
+
+    def tile(self, layers, tx, ty, scale):
+        for name in ("land", "water_polygons", "ocean", "streets", "street_labels", "place_labels", "pois"):
+            layer = layers.get(name)
+            if not layer:
+                continue
+            unit = scale / layer["extent"]
+            for feature in layer["features"]:
+                tags, geom = feature["properties"], feature["geometry"]
+                kind = tags.get("kind")
+                rank = ROADS.get(kind, 0)
+                if name == "land" and kind not in PARKS:
+                    continue
+                if name == "pois" and tags.get("shop") not in ("furniture", "mall", "department_store", "supermarket"):
+                    continue
+                if name == "streets" and (not rank or tags.get("tunnel")):
+                    continue
+                coords = geom["coordinates"]
+                parts = coords if geom["type"].startswith("Multi") else [coords]
+                for part in parts:
+                    polygon = geom["type"].endswith("Polygon")
+                    points = part[0] if polygon else [part] if geom["type"].endswith("Point") else part
+                    path = [(round(tx + p[0] * unit), round(ty * 2 + p[1] * unit)) for p in points]
+                    if not path or any(max(a) < 0 or min(a) > 800 for a in zip(*path)):
+                        continue
+                    label = safe_name(tags.get("name"))
+                    if name in ("street_labels", "place_labels", "pois"):
+                        visible = [(x, y) for x, y in path if 0 < x < 800 and 0 < y < 800]
+                        if label and visible:
+                            pos = visible[len(visible) // 2]
+                            self.labels[label] = [rank if name == "street_labels" else 6, *pos, label]
+                    elif len(self.features) < 2000:
+                        self.features.append([rank if name == "streets" else -2 if name == "land" else -1, path])
+
+
+def mobile_map(data, root=Path("/maps")):
+    canvas = MobileMap()
+    try:
+        if load_map(root, data["latitude"], data["longitude"], canvas, 16):
+            result = {"paths": sorted(canvas.features, key=lambda p: p[0]),
+                      "labels": sorted(canvas.labels.values(), reverse=True)}
+            if sum(len(p) for _, p in result["paths"]) < 90000:
+                return result
+    except (OSError, sqlite3.Error, KeyError, TypeError, IndexError, ValueError):
+        pass
+    return None

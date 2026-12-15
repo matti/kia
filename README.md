@@ -6,7 +6,7 @@ Check your range, warm up the cabin, start or stop charging and find your car on
 
 *The output of `kia status` with example readings. The pixel car appears in terminals at least 70 columns wide.*
 
-[Quick start](#quick-start) · [Everyday commands](#everyday-commands) · [Terminal map](#find-the-car) · [Full command reference](docs/commands.md) · [EU response notes](RESPONSES.md)
+[Quick start](#quick-start) · [Mobile app](#mobile-app) · [Everyday commands](#everyday-commands) · [Terminal map](#find-the-car) · [Full command reference](docs/commands.md) · [EU response notes](RESPONSES.md)
 
 ## Quick start
 
@@ -46,6 +46,35 @@ kia status
 
 Already have a keyring entry? Use `systemctl --user start kiad.service` in place of `kia setup`. To change just the PIN, run `kia pin`.
 
+## Mobile app
+
+<img src="docs/mobile.png" width="320" alt="e-Soul mobile dashboard with battery, range, door locks and climate controls">
+
+The optional phone interface uses a separate Tailscale node named `kiad`.
+It runs alongside the desktop service in userspace and leaves the computer's
+existing Tailscale profile alone. The computer must be awake and logged in.
+
+1. Install Tailscale on the Linux host and phone. Sign in with the same
+   untagged Tailscale user account. Enable MagicDNS and HTTPS in the tailnet.
+2. Run `kiad web on` on the desktop. Then run `kiad web login` and follow
+   the sign-in link to authorize the new node. Choose the same tailnet.
+3. Open the HTTPS address printed by `kiad web on` on the phone and choose
+   **Add to Home Screen**. You can also try `http://kiad/` for a redirect.
+
+The app checks the [Tailscale Serve identity](https://tailscale.com/kb/1312/serve)
+against the desktop account. It binds the backend to loopback, checks the
+proxy user ID, and accepts API requests only from the app's HTTPS origin.
+Keep the desktop account private. Other processes running as that user
+already have vehicle access through the CLI socket. HTTPS certificate
+issuance records the node name in [public certificate logs](https://tailscale.com/kb/1153/enabling-https).
+No Funnel is required. `kiad web off` stops the phone interface and keeps
+the node identity for reuse. Remove the node in Tailscale to revoke it.
+
+The **Vehicle** tab reads cached status. Tap the refresh icon to request
+live data. The **Map** tab starts with cached coordinates and offers a
+separate **Live GPS** button. Remote controls ask for confirmation before
+sending. Status pages can still show older readings after a successful command.
+
 ## Everyday commands
 
 | Task | Command |
@@ -78,7 +107,7 @@ Use `kia location --cached` to skip the live GPS request or `kia location --zoom
 ## Where your data goes
 
 - **Account.** The local `kiad` service reads your credentials from the desktop keyring at startup. It talks to Kia Connect and reuses a short-lived access grant in temporary storage.
-- **Access.** The client connects to a private Unix socket. Anyone with access to it can control the car. The server opens no public port. You can [forward the socket over SSH](docs/commands.md#client-connection).
+- **Access.** The CLI connects to a private Unix socket. Anyone with access to it can control the car. You can [forward the socket over SSH](docs/commands.md#client-connection). The optional mobile app uses Tailscale Serve.
 - **Location.** The map provider receives no vehicle coordinates. The server stores parking observations in SQLite in the `kia-parking-data` Podman volume. Stopping or upgrading the service preserves this history.
 - **Trips.** The [EU trip records we examined](RESPONSES.md) omit departure and arrival coordinates. The server matches nearby parking observations by time and labels the results as estimates. Sleep, logout and short stops can leave gaps.
 

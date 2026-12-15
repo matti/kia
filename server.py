@@ -70,6 +70,10 @@ class Service:
                     "retention_days": parking.RETENTION // 86400}
             return {"code": 0, "data": data}
         reply = kia.execute(args, io.StringIO(self.credentials), self.database)
+        if args.command == "location" and "data" in reply and obj.get("web_map") is True:
+            from streetmap import mobile_map
+            reply["data"]["streets"] = mobile_map(reply["data"])
+            return reply
         if (args.command == "location" and "data" in reply and not args.json
                 and not args.plain and columns >= 32 and lines >= 15):
             from streetmap import location

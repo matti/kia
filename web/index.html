@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10151f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>e-Soul</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="stylesheet" href="/app.css">
+<script defer src="/scene.js"></script>
+<script defer src="/app.js"></script>
+</head>
+<body>
+<main>
+<header>
+<div><h1>e-Soul</h1><p id="age" role="status">Connecting…</p></div>
+<button class="round" data-icon="refresh" id="refresh" aria-label="Refresh vehicle status"></button>
+</header>
+<div id="alert" role="status" hidden></div>
+<section id="home">
+<canvas id="scene" width="216" height="96" aria-label="White e-Soul by a lake at sunset"></canvas>
+<div class="content">
+<div class="energy">
+<div class="between"><strong><span id="soc">--</span><small>%</small></strong><strong><span id="range">--</span><small> km</small></strong></div>
+<meter min="0" max="100" value="0" aria-label="Battery level"></meter>
+<div class="between hint"><span id="charge-state">Battery</span><span>Estimated range</span></div>
+</div>
+<div class="shortcuts">
+<button id="doors" data-icon="lock">Doors</button>
+<button data-command="lights" data-icon="lights">Lights</button>
+<button data-panel="windows" data-icon="window">Windows</button>
+<button data-panel="more" data-icon="more">More</button>
+</div>
+<article>
+<div class="between"><h2><i data-icon="fan"></i>Climate</h2><label class="picker"><i data-icon="clock"></i><select id="duration" aria-label="Duration"></select></label></div>
+<div class="dial between">
+<button class="round" id="minus" data-icon="minus" aria-label="Cooler"></button>
+<output id="temp">22°</output>
+<button class="round" id="plus" data-icon="plus" aria-label="Warmer"></button>
+</div>
+<div class="options">
+<button data-extra="--defrost" data-icon="wind" aria-pressed="false">Front</button>
+<button data-extra="--rear" data-icon="rear" aria-pressed="false">Rear</button>
+<button data-extra="--wheel" data-icon="wheel" aria-pressed="false">Wheel</button>
+</div>
+<div class="actions"><button id="heat" class="primary" data-icon="power">Start climate</button><button data-command="heat stop">Stop</button></div>
+</article>
+<div id="details" class="list"></div>
+</div>
+</section>
+<section id="charge" hidden class="content">
+<h2 class="title">Charging</h2>
+<article>
+<div class="between"><strong id="level">--%</strong><i class="accent" data-icon="bolt"></i></div>
+<meter min="0" max="100" value="0" aria-label="Battery level"></meter>
+<div id="plug" class="list"></div>
+<div class="actions"><button class="primary" data-command="charge start" data-icon="bolt">Start charging</button><button data-command="charge stop">Stop</button></div>
+</article>
+<article>
+<h2>Charge limits</h2>
+<div class="pair"><label>AC<select id="ac"></select></label><label>DC<select id="dc"></select></label></div>
+<button class="wide" id="limits">Set limits</button>
+</article>
+<button class="row" data-panel="schedule" data-icon="clock">Charging &amp; departure schedule</button>
+<button class="row" data-panel="port" data-icon="plug">Charge port</button>
+</section>
+<section id="map" hidden class="content">
+<div class="between"><h2 class="title">Location</h2><button id="locate" data-icon="pin">Live GPS</button></div>
+<div class="mapbox">
+<canvas id="streets" width="900" height="900" aria-label="Street map centered on the car"></canvas>
+<div id="map-msg">Loading cached location…</div>
+<div id="zoom"><button data-icon="plus" aria-label="Zoom in"></button><button data-icon="minus" aria-label="Zoom out"></button></div>
+</div>
+<p class="credit">© OpenStreetMap contributors</p>
+<article>
+<h2 id="fix">Last position</h2><p id="coords"></p>
+<button class="wide" id="copy" data-icon="copy">Copy coordinates</button>
+</article>
+<button class="row" data-panel="navigate" data-icon="pin">Send destination</button>
+</section>
+<section id="trips" hidden class="content">
+<div class="between"><h2 class="title">Trips</h2><input aria-label="Trip date" id="day" type="date"></div>
+<div id="journeys"></div>
+</section>
+</main>
+<nav aria-label="Main views">
+<button data-tab="home" data-icon="car" aria-current="page">Vehicle</button>
+<button data-tab="charge" data-icon="bolt">Charge</button>
+<button data-tab="map" data-icon="pin">Map</button>
+<button data-tab="trips" data-icon="route">Trips</button>
+</nav>
+<dialog id="sheet" aria-labelledby="heading">
+<div class="between"><h2 id="heading"></h2><button id="close" class="round" data-icon="close" aria-label="Close"></button></div>
+<div id="body"></div>
+</dialog>
+</body>
+</html>

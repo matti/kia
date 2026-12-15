@@ -5,6 +5,14 @@ key=(service kia-connect application kia-cli)
 function reload_kiad() {
     systemctl --user restart kiad.service
 }
+mobile="$(dirname "$0")/kiad-web"
+if [[ ${1-} == web ]]; then
+    if [[ ${2-} == login && $# == 2 ]]; then exec "$mobile" login; fi
+    if [[ $# != 2 || ! $2 =~ ^(on|off)$ ]]; then echo 'Usage: kiad web on|off|login' >&2; exit 2; fi
+    "$mobile" "$2"
+    reload_kiad
+    exit 0
+fi
 if [[ ${1-} == pin ]]; then
     if (( $# != 1 )); then echo 'Usage: kia pin' >&2; exit 2; fi
     mapfile -t fields < <(secret-tool lookup "${key[@]}")
@@ -42,7 +50,7 @@ if [[ ${1-} == setup ]]; then
 fi
 
 if [[ ${1-} != serve || $# != 1 ]]; then
-    echo 'Usage: kiad serve|setup|pin' >&2
+    echo 'Usage: kiad serve|setup|pin|web on|web off' >&2
     exit 2
 fi
 umask 077
@@ -50,6 +58,9 @@ runtime=${XDG_RUNTIME_DIR:?}/kiad
 install -d -m 700 "$runtime"
 exec 9<"$runtime"
 flock -n 9 || { echo 'kiad is already running.' >&2; exit 1; }
+if [[ -f $HOME/.config/kia/mobile.json ]]; then
+    "$mobile" serve </dev/null 9<&- &
+fi
 secret-tool lookup "${key[@]}" | podman run --pull=never --rm -i \
     --name kia-server --userns=keep-id --read-only --cap-drop=all \
     --security-opt=no-new-privileges --log-driver=none --init \
