@@ -111,12 +111,17 @@ class RemoteTest(unittest.TestCase):
         self.vm.stop_charge.assert_not_called()
 
     def test_all_dry_runs_are_offline(self):
-        for command in ("charge stop", "charge start", "charge limit 80", "lock", "unlock",
+        for command in ("fry", "charge stop", "charge start", "charge limit 80", "lock", "unlock",
                         "windows vent", "valet on", "lights", "horn", "navigate 60 24",
                         "port close", "schedule heat 07:30 23", "schedule charge 22:00 06:00"):
             code, out, _ = self.invoke(command + " --dry-run --json")
             self.assertEqual(code, 0)
             self.assertIn("nothing sent", json.loads(out)["result"])
+        fry_plan = json.loads(self.invoke("fry --dry-run --json")[1])
+        self.assertEqual((fry_plan["command"], fry_plan["celsius"], fry_plan["minutes"],
+                          fry_plan["defrost"], fry_plan["wheel"], fry_plan["rear"],
+                          fry_plan["seats"]),
+                         ("heat", 23.0, 30, True, True, False, {"driver": "high"}))
         self.manager.assert_not_called()
 
     def test_pin_required_before_control(self):
@@ -191,7 +196,7 @@ class RemoteTest(unittest.TestCase):
         self.assertIn("no usable GPS", err)
 
     def test_invalid_args(self):
-        for command in ("charge stop 80", "charge limit", "charge limit 120", "charge limit 80 85",
+        for command in ("fry 25", "fry --rear", "charge stop 80", "charge limit", "charge limit 120", "charge limit 80 85",
                         "charge stop --cached", "status --refresh", "schedule --cached heat 07:30 23",
                         "schedule heat 25:00 23", "schedule heat 10:00 20 --days xyz",
                         "schedule charge 23:00", "schedule heat off 25", "navigate 91 0",
@@ -224,6 +229,12 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(seats["options"]["seatHeaterVentCMD"],
                          {"drvSeatOptCmd": 8, "astSeatOptCmd": 6})
         self.assertEqual(payload("heat 30")["tempCode"], "20H")
+        fry = payload("fry")
+        self.assertEqual(fry["tempCode"], "12H")
+        self.assertEqual(fry["options"]["igniOnDuration"], 30)
+        self.assertTrue(fry["options"]["defrost"])
+        self.assertEqual(fry["options"]["heating1"], 3)
+        self.assertEqual(fry["options"]["seatHeaterVentCMD"], {"drvSeatOptCmd": 8})
         for cmd in ("lock", "unlock", "lights", "horn", "valet off", "port open",
                     "navigate 60 24", "windows close", "windows open", "windows vent"):
             self.assertTrue(payload(cmd), cmd)

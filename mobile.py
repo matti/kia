@@ -22,7 +22,7 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.css": ("app.css", "text/css"), "/app.js": ("app.js", "text/javascript"),
           "/scene.js": ("scene.js", "text/javascript"), "/icon.png": ("icon.png", "image/png"),
           "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json")}
-COMMANDS = {"status", "heat", "charge", "lock", "unlock", "lights", "horn", "windows",
+COMMANDS = {"status", "heat", "fry", "charge", "lock", "unlock", "lights", "horn", "windows",
             "port", "valet", "location", "trips", "schedule", "navigate", "server"}
 
 

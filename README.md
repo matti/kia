@@ -84,6 +84,7 @@ pages can still show older readings after a successful command.
 | Read cached status without waking the car | `kia status --cached` |
 | Read the odometer as a number | `kia km` |
 | Warm up the cabin and defrost the windshield | `kia heat 22.5 --minutes 10 --defrost` |
+| Warm up to 23 °C for 30 min with defrost, wheel and high driver seat heat | `kia fry` |
 | Stop climate control | `kia heat stop` |
 | Check, start or stop charging | `kia charge` · `kia charge start` · `kia charge stop` |
 | Set AC and DC limits to 80% and 90% | `kia charge limit 80 90` |
