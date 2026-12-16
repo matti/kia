@@ -7,5 +7,6 @@
 !mapdata.py
 !parking.py
 !spot.py
+!autocharge.py
 !server.py
 !commands.py

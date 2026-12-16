@@ -37,6 +37,9 @@ class MobileTest(unittest.TestCase):
         self.assertTrue(mobile.request(["location", "--cached"])["web_map"])
         self.assertEqual(mobile.request(["spot"])["argv"], ["spot"])
         self.assertEqual(mobile.request(["charge", "cheap", "--by", "07:00"])["argv"][:2], ["charge", "cheap"])
+        self.assertEqual(mobile.request(["auto"])["argv"], ["auto"])
+        self.assertEqual(mobile.request(["auto", "on"])["argv"], ["auto", "on"])
+        self.assertEqual(mobile.request(["auto", "brackets", "3:80", "10:50"])["argv"][:2], ["auto", "brackets"])
 
     def test_wait_for_dedicated_https_listener(self):
         target = "http://127.0.0.1:34000"

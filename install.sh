@@ -10,7 +10,7 @@ trap 'rm -rf "$stage"' EXIT
 podman run --rm --network=none --read-only --entrypoint bash --userns=keep-id \
     -v "$PWD:/src:ro,Z" -v "$stage:/out:Z" -w /src localhost/kia:candidate -ec '
         for script in kiad install.sh maps.sh; do bash -n "$script"; done
-        python -m unittest -v test_kia test_remote test_map test_parking test_server test_mobile test_spot
+        python -m unittest -v test_kia test_remote test_map test_parking test_server test_mobile test_spot test_autocharge
         bash test_setup.sh
         mkdir /tmp/client
         cp kia /tmp/client/__main__.py

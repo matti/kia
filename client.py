@@ -112,6 +112,30 @@ def display(args, data):
         else:
             print(f"{'Estimate':13}~{data['grid_kwh']:g} kWh at {data['kw']:g} kW, est. {data['est_eur']:.2f} €")
         print(f"{'Result':13}{data['result']}")
+    elif args.command == "auto":
+        brackets = ", ".join(f"<={b['max_snt']:g} snt: {b['target_percent']}%" for b in data["brackets"])
+        home = f"set ({data['radius_m']} m)" if data["home_configured"] else "not set"
+        if data.get("at_home") is not None:
+            home += f" ({'home' if data['at_home'] else 'away'}, {data['distance_m']} m)"
+        rows = [
+            ("Auto charge", "on" if data["enabled"] else "off"),
+            ("Home", home),
+            ("Brackets", brackets),
+            ("Spot now", "unknown" if data.get("price_snt") is None else f"{data['price_snt']:.2f} snt/kWh"),
+            ("Target", "unknown" if data.get("target_percent") is None else f"{data['target_percent']}%"),
+        ]
+        if data.get("battery_percent") is not None:
+            rows.append(("Battery", f"{data['battery_percent']}% ({'charging' if data.get('charging') else 'idle'})"))
+        if data.get("action"):
+            rows.append(("Action", f"{data['action']} ({data['reason']})"))
+        else:
+            rows.append(("Decision", data["decision"]))
+        if data.get("manual_override"):
+            rows.append(("Override", f"manual {data['manual_override']}"))
+        if data.get("result"):
+            rows.append(("Result", data["result"]))
+        for label, text in rows:
+            print(f"{label:13}{text}")
     elif "result" not in data:
         report(data)
     elif args.command not in ("heat", "stop"):
@@ -179,7 +203,9 @@ def main(argv):
         admin = Path(sys.argv[0]).resolve().with_name("kiad")
         os.execv(admin, [str(admin), *argv])
     args = parse_args(argv or ["--help"])
-    if getattr(args, "dry_run", False) and not (args.command == "charge" and args.action == "cheap"):
+    if (getattr(args, "dry_run", False)
+            and not (args.command == "charge" and args.action == "cheap")
+            and not (args.command == "auto" and args.action == "check")):
         display(args, plan(args) | {"result": "dry run, nothing sent"})
         return 0
     columns, lines = shutil.get_terminal_size((80, 24))

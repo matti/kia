@@ -27,7 +27,7 @@ function icon(el,name) {
 }
 all("[data-icon]").forEach(el=>icon(el,el.dataset.icon));
 
-let car={}, temp=22, view="home", busy=false, fix=null, zoom=1, alertTimer, spotData=null;
+let car={}, temp=22, view="home", busy=false, fix=null, zoom=1, alertTimer, spotData=null, autoData=null;
 let pendingView=null;
 const value=(n,unit="")=>n==null?"Unknown":n+unit;
 const state=(v,on="On",off="Off")=>v==null?"Unknown":v?on:off;
@@ -117,11 +117,13 @@ function confirmCommand(argv,title=actions[argv.join(" ")],text="Send this comma
     $("close").disabled=true;
     try{
       const data=await api(argv);
+      if(argv[0]==="auto") showAuto(data);
       let result=title+". Kia confirmed the request.";
+      if(argv[0]==="auto") result=title+" updated.";
       if(data.command==="heat") result+=" Requested "+data.celsius+" °C. "+
           (data.reported_celsius==null?"Car target unavailable.":"Car target "+data.reported_celsius+" °C.");
       sheet("Confirmed",result);
-      addButton("Done",()=>{modal.close();refresh();},"primary");
+      addButton("Done",()=>{modal.close();if(argv[0]!=="auto")refresh();},"primary");
     }catch(e){
       sheet("Command not confirmed",e.message);
       addButton("Close",()=>modal.close());
@@ -272,6 +274,43 @@ $("spot-schedule").onclick=()=>{
   const win=findSpotWindow(spotHours());
   confirmCommand(argv,"Schedule spot charging",win?win.start+" to "+win.end+" · avg "+win.avg.toFixed(2)+" snt/kWh (~"+win.eur.toFixed(2)+" €).":"Schedule cheapest charging window before "+by+"?");
 };
+function showAuto(a){
+  autoData=a;
+  $("auto-badge").textContent=a.enabled?"Active":"Off";
+  $("auto-toggle").textContent=a.enabled?"Disable":"Enable";
+  $("auto-toggle").className=a.enabled?"":"primary";
+  const brackets=a.brackets.map(b=>"<="+b.max_snt+" snt: "+b.target_percent+"%").join(", ");
+  const rows=[
+    ["Status",a.decision||"off"],
+    ["Home",a.home_configured?"Set ("+a.radius_m+" m)":"Not set"],
+    ["Target",a.target_percent==null?"Unknown":a.target_percent+"%"],
+    ["Brackets",brackets],
+  ];
+  if(a.manual_override) rows.push(["Override","Manual "+a.manual_override]);
+  list($("auto-info"),rows);
+}
+async function loadAuto(){
+  if(busy) return;
+  try{showAuto(await api(["auto"]));}
+  catch(e){list($("auto-info"),[["Status",e.message]]);}
+}
+$("auto-toggle").onclick=()=>{
+  const on=!autoData?.enabled;
+  confirmCommand(["auto",on?"on":"off"],on?"Enable auto charging":"Disable auto charging",
+    on?"Let kiad start and stop home charging automatically by spot price?":"Stop automatic spot-price charging?");
+};
+$("auto-home").onclick=()=>confirmCommand(["auto","home"],"Set home location",
+  "Save the car's current GPS position as home (200 m radius)?");
+$("auto-edit").onclick=()=>{
+  sheet("Price brackets","Enter PRICE:PERCENT pairs separated by spaces (max 80%).");
+  const cur=(autoData?.brackets||[]).map(b=>b.max_snt+":"+b.target_percent).join(" ")||"3:80 6:70 10:50 15:30";
+  const input=field("Brackets (snt:%)","text",cur);
+  addButton("Save brackets",()=>{
+    const items=input.value.trim().split(/\s+/).filter(Boolean);
+    if(!items.length) return;
+    confirmCommand(["auto","brackets",...items],"Save brackets",items.join(" "));
+  },"primary");
+};
 
 function field(label,type,val="",parent=body){
   const wrapper=node("label",label), el=node("input","");
@@ -421,7 +460,10 @@ function loadPendingView(){
   const key=pendingView;
   pendingView=null;
   if(key!==view)return;
-  if(key==="charge"&&!spotData)loadSpot();
+  if(key==="charge"){
+    if(!spotData) loadSpot().then(()=>{if(!autoData) loadAuto();});
+    else if(!autoData) loadAuto();
+  }
   if(key==="map"&&!fix)locate(true);
   if(key==="trips")trips();
 }

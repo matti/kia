@@ -1,5 +1,6 @@
 """Shared CLI grammar. Both ends validate every command independently."""
 import argparse
+import math
 from datetime import datetime, time as clock
 from zoneinfo import ZoneInfo
 
@@ -183,6 +184,19 @@ def add_commands(commands):
     trips = command("trips", "Show day or month trip history", read=True)
     trips.add_argument("period", type=period, nargs="?", default=datetime.now(HELSINKI).date().isoformat())
 
+    auto = command("auto", "Manage 24/7 spot-price bracket auto-charging", read=True)
+    auto_modes = auto.add_subparsers(dest="action")
+    command("on", "Enable automatic spot-price charging", read=True, parent=auto_modes)
+    command("off", "Disable automatic spot-price charging", read=True, parent=auto_modes)
+    auto_home = command("home", "Save home geofence from GPS or coordinates", read=True, parent=auto_modes)
+    auto_home.add_argument("latitude", type=float, nargs="?")
+    auto_home.add_argument("longitude", type=float, nargs="?")
+    auto_home.add_argument("--radius", type=int, default=200, help="Geofence radius in metres (default 200)")
+    auto_home.add_argument("--clear", action="store_true", help="Remove saved home geofence")
+    auto_brackets = command("brackets", "Set PRICE:PERCENT brackets, e.g. 3:80 6:70 10:50 15:30", read=True, parent=auto_modes)
+    auto_brackets.add_argument("items", nargs="+", metavar="PRICE:PERCENT")
+    command("check", "Evaluate auto-charging decision now", parent=auto_modes)
+
 
 def validate(parser, args):
     if args.command == "charge":
@@ -204,6 +218,32 @@ def validate(parser, args):
             parser.error("invalid latitude or longitude")
         if not args.name.isprintable():
             parser.error("use a printable destination name")
+    elif args.command == "auto":
+        if args.action == "home":
+            if args.clear and (args.latitude is not None or args.longitude is not None):
+                parser.error("--clear cannot be combined with coordinates")
+            if (args.latitude is None) != (args.longitude is None):
+                parser.error("provide both latitude and longitude, or omit both")
+            if args.latitude is not None and not (-90 <= args.latitude <= 90 and -180 <= args.longitude <= 180):
+                parser.error("invalid latitude or longitude")
+            if not 50 <= args.radius <= 2000:
+                parser.error("use radius between 50 and 2000 metres")
+        elif args.action == "brackets":
+            seen = set()
+            for item in args.items:
+                if ":" not in item:
+                    parser.error(f"invalid bracket '{item}', use PRICE:PERCENT")
+                raw_price, raw_pct = item.split(":", 1)
+                try:
+                    price = float(raw_price.replace(",", "."))
+                    pct = int(raw_pct)
+                except ValueError:
+                    parser.error(f"invalid bracket '{item}', use PRICE:PERCENT")
+                if not math.isfinite(price) or not -50 <= price <= 500 or not 10 <= pct <= 100:
+                    parser.error(f"bracket '{item}' out of range (-50..500 snt, 10..100%)")
+                if price in seen:
+                    parser.error(f"duplicate price threshold {price:g}")
+                seen.add(price)
     elif args.command == "schedule" and args.action:
         if args.cached:
             parser.error("--cached only applies when viewing schedules")

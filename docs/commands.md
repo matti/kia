@@ -89,6 +89,15 @@ AC charge limit (`--cached` skips waking the car) and estimates grid charging ho
 at `--kw` (default 3.6 kW at 90% AC efficiency on the 64 kWh battery). Pass `--dry-run`
 to preview the chosen window and estimated cost without writing to the car.
 
+`kia auto` manages 24/7 spot-price bracket auto-charging in `kiad` (for a host
+that stays awake and online). Save the home geofence first while parked at home
+(`kia auto home`, default 200 m radius) and enable with `kia auto on` (`kia auto off`
+disables). Default price brackets cap charging at 80% (`<=3 snt: 80%`, `<=6 snt: 70%`,
+`<=10 snt: 50%`, `<=15 snt: 30%`; higher prices stop charging). Customize thresholds
+with `kia auto brackets 3:80 6:70 10:50 15:30` and preview the current decision with
+`kia auto check --dry-run`. Explicit `kia charge start` or `kia charge stop` sets a
+manual override until the session ends or the car leaves home.
+
 Schedules require a PIN. `kia schedule` requests live settings by default;
 use `kia schedule --cached` to read the cache instead. Times use the vehicle clock. Charging windows are
 exclusive by default. Add `--prefer` to allow charging outside the window.

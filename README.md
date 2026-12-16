@@ -90,6 +90,7 @@ pages can still show older readings after a successful command.
 | Check, start or stop charging | `kia charge` · `kia charge start` · `kia charge stop` |
 | Show Finnish spot prices and cheapest window | `kia spot` · `kia spot --by 07:00 --hours 4` |
 | Schedule charging for the cheapest spot window | `kia charge cheap --by 07:00` |
+| Configure 24/7 home spot-price bracket auto-charging | `kia auto` · `kia auto home` · `kia auto on` |
 | Set AC and DC limits to 80% and 90% | `kia charge limit 80 90` |
 | Inspect departure and charging schedules | `kia schedule` |
 | List trips for today or a particular day | `kia trips` · `kia trips 2026-02-14` |
