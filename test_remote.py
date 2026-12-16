@@ -121,7 +121,7 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual((fry_plan["command"], fry_plan["celsius"], fry_plan["minutes"],
                           fry_plan["defrost"], fry_plan["wheel"], fry_plan["rear"],
                           fry_plan["seats"]),
-                         ("heat", 23.0, 30, True, True, False, {"driver": "high"}))
+                         ("heat", 23.0, 30, True, True, False, {}))
         self.manager.assert_not_called()
 
     def test_pin_required_before_control(self):
@@ -234,7 +234,7 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(fry["options"]["igniOnDuration"], 30)
         self.assertTrue(fry["options"]["defrost"])
         self.assertEqual(fry["options"]["heating1"], 3)
-        self.assertEqual(fry["options"]["seatHeaterVentCMD"], {"drvSeatOptCmd": 8})
+        self.assertNotIn("seatHeaterVentCMD", fry["options"])
         for cmd in ("lock", "unlock", "lights", "horn", "valet off", "port open",
                     "navigate 60 24", "windows close", "windows open", "windows vent"):
             self.assertTrue(payload(cmd), cmd)

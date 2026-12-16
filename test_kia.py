@@ -164,7 +164,7 @@ class CliTest(unittest.TestCase):
         code, out, _ = self.invoke("fry")
         self.assertEqual(code, 0)
         self.assertIn(
-            "Requested 23 °C for 30 min with windshield defrost, steering wheel heat, driver seat high (confirmed)",
+            "Requested 23 °C for 30 min with windshield defrost, steering wheel heat (confirmed)",
             out,
         )
         self.vm.start_climate.assert_called_once()
@@ -172,7 +172,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(
             (car_id, options.set_temp, options.duration, options.defrost,
              options.heating, options.front_left_seat),
-            ("one", 23.0, 30, True, 3, 8),
+            ("one", 23.0, 30, True, 3, None),
         )
 
     def test_rejected_stop(self):

@@ -40,7 +40,8 @@ kia heat stop
   `passenger`, `rear-left` and `rear-right` for a left-hand-drive car.
   Levels are `off`, `low`, `med`, `high`, `cool-low`, `cool-med` and `cool-high`.
   Availability depends on vehicle hardware and Kia's remote service.
-- `fry` is a shortcut for `kia heat 23 --seat driver high --minutes 30 --defrost --wheel`
+  Remote seat heating is rejected with `ServiceTemporaryUnavailable` on this e-Soul.
+- `fry` is a shortcut for `kia heat 23 --minutes 30 --defrost --wheel`
   and accepts `--dry-run` and `--json`.
 - After a confirmed heat request the CLI reads the cache up to three
   times, looking for a new timestamp. For example, `kia heat 30` sends

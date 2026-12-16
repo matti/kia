@@ -34,7 +34,7 @@ def parse_args(argv):
         ("status", "Request fresh vehicle status from the car (may wake the car)"),
         ("km", "Request the odometer in kilometres (may wake the car)"),
         ("heat", "Set cabin temperature or stop with 'kia heat stop'"),
-        ("fry", "Shortcut for 'kia heat 23 --seat driver high --minutes 30 --defrost --wheel'"),
+        ("fry", "Shortcut for 'kia heat 23 --minutes 30 --defrost --wheel'"),
     ):
         sub = commands.add_parser(name, help=description, allow_abbrev=False)
         sub.add_argument("--json", action="store_true", help="Print structured output")
@@ -68,7 +68,7 @@ def parse_args(argv):
         args.defrost = True
         args.wheel = True
         args.rear = False
-        args.seat = [["driver", "high"]]
+        args.seat = None
     if args.command == "heat" and args.celsius == "stop":
         if args.defrost or args.wheel or args.rear or args.seat or args.minutes is not None:
             parser.error("kia heat stop does not accept heating options")
