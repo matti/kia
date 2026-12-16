@@ -27,7 +27,7 @@ function icon(el,name) {
 }
 all("[data-icon]").forEach(el=>icon(el,el.dataset.icon));
 
-let car={}, temp=22, view="home", busy=false, fix=null, zoom=1, alertTimer;
+let car={}, temp=22, view="home", busy=false, fix=null, zoom=1, alertTimer, spotData=null;
 let pendingView=null;
 const value=(n,unit="")=>n==null?"Unknown":n+unit;
 const state=(v,on="On",off="Off")=>v==null?"Unknown":v?on:off;
@@ -62,6 +62,7 @@ function options(el,items,selected){
   for(const [v,label] of items) el.add(new Option(label,v,false,v===selected));
 }
 options($("duration"),[5,10,15,20,25,30].map(n=>[n,n+" min"]),10);
+options($("spot-hours"),[["","Auto (3.6 kW)"],...[1,2,3,4,5,6,8,10,12].map(n=>[String(n),n+" h"])],"");
 $("day").value=localDay();
 $("day").max=localDay();
 const modal=$("sheet"), body=$("body");
@@ -166,6 +167,7 @@ function showStatus(s){
     const n=s["ev_charge_limits_"+id];
     options($(id),[["","Select"],...[50,60,70,80,90,100].map(v=>[v,v+"%"])],n??"");
   }
+  renderSpot();
 }
 async function refresh(){
   if(busy) return;
@@ -193,6 +195,82 @@ $("limits").onclick=()=>{
   const ac=$("ac").value, dc=$("dc").value;
   if(!ac||!dc) return message("Choose both AC and DC limits.");
   confirmCommand(["charge","limit",ac,dc],"Set charge limits","AC "+ac+"% and DC "+dc+"%.");
+};
+function spotHours(){
+  const manual=$("spot-hours").value;
+  if(manual) return +manual;
+  if(car.battery_percent==null || car.ev_charge_limits_ac==null) return 4;
+  if(car.battery_percent>=car.ev_charge_limits_ac) return 0;
+  const kwh=64*(car.ev_charge_limits_ac-car.battery_percent)/100/0.9;
+  return Math.min(95,Math.max(1,Math.ceil(kwh/3.6*4)))/4;
+}
+function findSpotWindow(hours){
+  if(!spotData?.slots?.length || hours<=0) return null;
+  const by=$("spot-by").value||"07:00", curDate=localDay();
+  const curHHMM=new Date().toLocaleTimeString("en-GB",{timeZone:"Europe/Helsinki",hour:"2-digit",minute:"2-digit",hour12:false});
+  const [y,m,d]=curDate.split("-").map(Number);
+  const nextDate=new Date(Date.UTC(y,m-1,d+1)).toISOString().slice(0,10);
+  const cutoff=(by>curHHMM?curDate:nextDate)+"T"+by;
+  const now=Date.now();
+  const cand=spotData.slots.filter(s=>Date.parse(s.end)>now && s.end.slice(0,16)<=cutoff);
+  const n=Math.min(95,Math.max(1,Math.ceil(hours*4)));
+  let best=null, bestSum=Infinity;
+  for(let i=0;i<=cand.length-n;i++){
+    if(Math.round((Date.parse(cand[i+n-1].start)-Date.parse(cand[i].start))/900000)!==n-1) continue;
+    let sum=0; for(let j=0;j<n;j++) sum+=cand[i+j].snt;
+    if(sum<bestSum){bestSum=sum; best=cand.slice(i,i+n);}
+  }
+  if(!best) return null;
+  const avg=bestSum/n, gridKwh=(+$("spot-hours").value || car.battery_percent==null || car.ev_charge_limits_ac==null)?hours*3.6:64*(car.ev_charge_limits_ac-car.battery_percent)/100/0.9;
+  return {start:best[0].start.slice(11,16),end:best[n-1].end.slice(11,16),startIso:best[0].start,endIso:best[n-1].end,
+    hours:n/4,avg,eur:gridKwh*avg/100};
+}
+function drawSpot(win){
+  const c=$("spot-chart").getContext("2d");
+  c.clearRect(0,0,600,170);
+  const hours=spotData?.hourly||[];
+  if(!hours.length) return;
+  const prices=hours.map(h=>h.snt), lo=Math.min(...prices), hi=Math.max(...prices), span=hi-lo||1;
+  const step=600/hours.length, barW=Math.max(6,step-5);
+  const ws=win?Date.parse(win.startIso):0, we=win?Date.parse(win.endIso):0;
+  c.font="19px sans-serif";c.textAlign="center";
+  hours.forEach((h,i)=>{
+    const hs=Date.parse(h.start), selected=win && hs<we && hs+3600000>ws;
+    const x=i*step+(step-barW)/2, frac=(h.snt-lo)/span, bh=Math.max(12,Math.round(frac*98)+14), y=132-bh;
+    c.fillStyle=selected?"#65f0c4":h.current?"#67dcf8":h.snt>=20?"#ff6579":h.snt>=10?"#ffbc61":"#3e4d65";
+    c.fillRect(x,y,barW,bh);
+    if(i%3===0){c.fillStyle="#a7b3c9";c.fillText(h.label,x+barW/2,160);}
+  });
+}
+function renderSpot(){
+  if(!spotData) return;
+  $("spot-now").textContent=spotData.now_snt==null?"Price unknown":spotData.now_snt.toFixed(2)+" snt/kWh";
+  const hours=spotHours();
+  if(hours===0){
+    drawSpot(null);
+    $("spot-summary").textContent="Battery is already at the AC limit ("+car.ev_charge_limits_ac+"%). Pick manual hours to schedule.";
+    return;
+  }
+  const win=findSpotWindow(hours);
+  drawSpot(win);
+  $("spot-summary").textContent=win
+    ?win.start+" - "+win.end+" ("+win.hours+" h) · avg "+win.avg.toFixed(2)+" snt/kWh · ~"+win.eur.toFixed(2)+" €"
+    :"Not enough spot prices before "+($("spot-by").value||"07:00")+".";
+}
+async function loadSpot(){
+  if(busy) return;
+  $("spot-summary").textContent="Loading spot prices…";
+  try{spotData=await api(["spot"]);renderSpot();}
+  catch(e){$("spot-summary").textContent=e.message;}
+}
+$("spot-by").onchange=renderSpot;
+$("spot-hours").onchange=renderSpot;
+$("spot-schedule").onclick=()=>{
+  const by=$("spot-by").value||"07:00", manual=$("spot-hours").value;
+  const argv=["charge","cheap","--by",by];
+  if(manual) argv.push("--hours",manual);
+  const win=findSpotWindow(spotHours());
+  confirmCommand(argv,"Schedule spot charging",win?win.start+" to "+win.end+" · avg "+win.avg.toFixed(2)+" snt/kWh (~"+win.eur.toFixed(2)+" €).":"Schedule cheapest charging window before "+by+"?");
 };
 
 function field(label,type,val="",parent=body){
@@ -343,6 +421,7 @@ function loadPendingView(){
   const key=pendingView;
   pendingView=null;
   if(key!==view)return;
+  if(key==="charge"&&!spotData)loadSpot();
   if(key==="map"&&!fix)locate(true);
   if(key==="trips")trips();
 }

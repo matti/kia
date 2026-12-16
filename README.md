@@ -71,7 +71,8 @@ No Funnel is required. `kiad web off` stops the phone interface and keeps
 the node identity for reuse. Remove the node in Tailscale to revoke it.
 
 The **Vehicle** tab requests live status from the car. Tap the refresh icon
-to fetch a fresh reading. The **Map** tab requests live GPS on open and
+to fetch a fresh reading. The **Charge** tab shows Finnish spot electricity prices
+and lets you schedule charging for the cheapest window. The **Map** tab requests live GPS on open and
 falls back to the newest cached point if needed, with a separate **Live GPS**
 button to retry. Remote controls ask for confirmation before sending. Status
 pages can still show older readings after a successful command.
@@ -87,6 +88,8 @@ pages can still show older readings after a successful command.
 | Warm up to 23 °C for 30 min with defrost, wheel and rear window heat | `kia fry` |
 | Stop climate control | `kia heat stop` |
 | Check, start or stop charging | `kia charge` · `kia charge start` · `kia charge stop` |
+| Show Finnish spot prices and cheapest window | `kia spot` · `kia spot --by 07:00 --hours 4` |
+| Schedule charging for the cheapest spot window | `kia charge cheap --by 07:00` |
 | Set AC and DC limits to 80% and 90% | `kia charge limit 80 90` |
 | Inspect departure and charging schedules | `kia schedule` |
 | List trips for today or a particular day | `kia trips` · `kia trips 2026-02-14` |
@@ -111,6 +114,7 @@ Use `kia location --cached` to skip the live GPS request or `kia location --zoom
 - **Account.** The local `kiad` service reads your credentials from the desktop keyring at startup. It talks to Kia Connect and reuses a short-lived access grant in temporary storage.
 - **Access.** The CLI connects to a private Unix socket. Anyone with access to it can control the car. You can [forward the socket over SSH](docs/commands.md#client-connection). The optional mobile app uses Tailscale Serve.
 - **Location.** The map provider receives no vehicle coordinates. The server stores parking observations in SQLite in the `kia-parking-data` Podman volume. Stopping or upgrading the service preserves this history.
+- **Spot prices.** `kia spot` and `kia charge cheap` fetch public 15-minute Finnish VAT-included prices from [porssisahko.net](https://api.porssisahko.net/v2/latest-prices.json). No vehicle or account data is sent to the price provider.
 - **Trips.** The [EU trip records we examined](RESPONSES.md) omit departure and arrival coordinates. The server matches nearby parking observations by time and labels the results as estimates. Sleep, logout and short stops can leave gaps.
 
 To stop the server and disable startup at graphical login, run `systemctl --user disable --now kiad.service`. To troubleshoot, check `kia server` and `journalctl --user -u kiad.service -n 30`.

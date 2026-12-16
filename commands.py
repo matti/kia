@@ -16,6 +16,29 @@ def temperature(text):
     return value
 
 
+def hours_arg(text):
+    value = float(text.replace(",", "."))
+    if not 0.25 <= value <= 23.75:
+        raise argparse.ArgumentTypeError("use 0.25 to 23.75 hours")
+    return value
+
+
+def power_kw(text):
+    value = float(text.replace(",", "."))
+    if not 0.5 <= value <= 22.0:
+        raise argparse.ArgumentTypeError("use 0.5 to 22 kW")
+    return value
+
+
+def hhmm(text):
+    try:
+        if not text or len(text) != 5 or clock.fromisoformat(text).strftime("%H:%M") != text:
+            raise ValueError
+    except ValueError:
+        raise argparse.ArgumentTypeError("use HH:MM in 24-hour time") from None
+    return text
+
+
 def parse_args(argv):
     if argv and argv[0] == "details":
         argv = ["status", *argv[1:]]
@@ -106,12 +129,23 @@ def add_commands(commands):
             sub.add_argument("--dry-run", action="store_true", help="Preview offline")
         return sub
 
-    charge = command("charge", "Show charging status, start, stop or set limits")
+    charge = command("charge", "Show charging status, start, stop, cheap spot or set limits")
     charge.add_argument("--cached", action="store_true", help="Read cached status without waking the car")
-    charge.add_argument("action", choices=("status", "start", "stop", "limit"),
+    charge.add_argument("action", choices=("status", "start", "stop", "limit", "cheap"),
                         default="status", nargs="?")
     charge.add_argument("ac", type=int, nargs="?", help="AC target percentage for limit")
     charge.add_argument("dc", type=int, nargs="?", help="DC target, defaults to AC")
+    charge.add_argument("--hours", type=hours_arg, help="Duration in hours for cheap (default: auto from battery)")
+    charge.add_argument("--by", type=hhmm, help="Finish charging by HH:MM for cheap")
+    charge.add_argument("--kw", type=power_kw, default=None, help="Charger power in kW for cheap (default 3.6)")
+
+    spot = command("spot", "Show Finnish spot electricity prices and cheapest charging window", read=True)
+    spot.add_argument("--hours", type=hours_arg, help="Window duration in hours (default 4)")
+    spot.add_argument("--by", type=hhmm, help="Finish by HH:MM (Helsinki time)")
+    spot.add_argument("--kw", type=power_kw, default=3.6, help="Charger power in kW for cost estimate (default 3.6)")
+    spot_style = spot.add_mutually_exclusive_group()
+    spot_style.add_argument("--plain", action="store_true", help="Use the plain text list")
+    spot_style.add_argument("--color", action="store_true", help="Force the color chart")
 
     command("lock", "Lock the doors")
     command("unlock", "Unlock the doors")
@@ -152,15 +186,19 @@ def add_commands(commands):
 
 def validate(parser, args):
     if args.command == "charge":
-        if args.action != "status" and args.cached:
-            parser.error("--cached only applies to kia charge status")
+        if args.action not in ("status", "cheap") and args.cached:
+            parser.error("--cached only applies to kia charge status or cheap")
+        if args.action != "cheap" and (args.hours is not None or args.by is not None or args.kw is not None):
+            parser.error("--hours, --by and --kw only apply to kia charge cheap")
+        if args.action == "cheap" and args.kw is None:
+            args.kw = 3.6
         if args.action == "limit":
             if args.dc is None:
                 args.dc = args.ac
             if any(x not in range(10, 101, 10) for x in (args.ac, args.dc)):
                 parser.error("use kia charge limit AC [DC] in steps of 10 percent")
         elif args.ac is not None or (args.action == "status" and args.dry_run):
-            parser.error("use kia charge [status|start|stop] or kia charge limit AC [DC]")
+            parser.error("use kia charge [status|start|stop|cheap] or kia charge limit AC [DC]")
     elif args.command == "navigate":
         if not (-90 <= args.latitude <= 90 and -180 <= args.longitude <= 180):
             parser.error("invalid latitude or longitude")

@@ -83,6 +83,35 @@ def display(args, data):
         from dashboard import detail_rows
         for label, text in detail_rows(data):
             print(f"{label:14}{text}")
+    elif args.command == "spot":
+        columns = int(os.getenv("KIA_COLUMNS", "80" if args.color else "0"))
+        color = args.color or not (args.plain or os.getenv("NO_COLOR"))
+        if color and columns >= 36:
+            from dashboard import spot_dashboard
+            print(spot_dashboard(data, columns))
+            return
+        print("Kia Connect  /  spot FI")
+        print(f"{'Now':17}" + ("unknown" if data["now_snt"] is None else f"{data['now_snt']:.2f} snt/kWh"))
+        win = data.get("window")
+        if win:
+            print(f"{'Cheapest window':17}{win['start_hhmm']} - {win['end_hhmm']} ({win['hours']:g} h)")
+            print(f"{'Window avg':17}{win['avg_snt']:.2f} snt/kWh")
+            print(f"{'Est. cost':17}~{data['est_kwh']:g} kWh at {data['kw']:g} kW, {data['est_eur']:.2f} €")
+        stats = data.get("stats") or {}
+        if stats.get("min_snt") is not None:
+            print(f"{'24h min/avg/max':17}{stats['min_snt']:.2f} / {stats['avg_snt']:.2f} / {stats['max_snt']:.2f} snt/kWh")
+        for hour in data.get("hourly") or []:
+            mark = " *" if hour.get("selected") else ""
+            print(f"  {hour['label']}:00  {hour['snt']:6.2f} snt/kWh{mark}")
+    elif args.command == "charge" and args.action == "cheap":
+        print(f"{'Window':13}{data['start']} - {data['end']} ({data['hours']:g} h)")
+        print(f"{'Spot avg':13}{data['avg_snt']:.2f} snt/kWh ({data['min_snt']:.2f} - {data['max_snt']:.2f})")
+        if data.get("battery_percent") is not None and data.get("ac_limit_percent") is not None:
+            print(f"{'Charge':13}{data['battery_percent']}% -> {data['ac_limit_percent']}% "
+                  f"(~{data['grid_kwh']:g} kWh at {data['kw']:g} kW, est. {data['est_eur']:.2f} €)")
+        else:
+            print(f"{'Estimate':13}~{data['grid_kwh']:g} kWh at {data['kw']:g} kW, est. {data['est_eur']:.2f} €")
+        print(f"{'Result':13}{data['result']}")
     elif "result" not in data:
         report(data)
     elif args.command not in ("heat", "stop"):
@@ -150,7 +179,7 @@ def main(argv):
         admin = Path(sys.argv[0]).resolve().with_name("kiad")
         os.execv(admin, [str(admin), *argv])
     args = parse_args(argv or ["--help"])
-    if getattr(args, "dry_run", False):
+    if getattr(args, "dry_run", False) and not (args.command == "charge" and args.action == "cheap"):
         display(args, plan(args) | {"result": "dry run, nothing sent"})
         return 0
     columns, lines = shutil.get_terminal_size((80, 24))

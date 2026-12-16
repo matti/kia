@@ -176,6 +176,36 @@ def execute(args, stream, database=None):
     """Validate the selected vehicle, execute once, return a structured result."""
     controlling = False
     try:
+        if args.command == "spot":
+            import spot
+            return {"code": 0, "data": spot.report(hours=args.hours, by=args.by, kw=args.kw)}
+        if args.command == "charge" and args.action == "cheap":
+            import spot
+            if args.dry_run and args.hours is not None:
+                return {"code": 0, "data": spot.plan_charge(
+                    hours=args.hours, by=args.by, kw=args.kw) | {"result": "dry run, nothing sent"}}
+            vm, car = connect(stream)
+            if not args.dry_run and not vm.pin:
+                raise CliError("This operation requires a remote PIN. Run kia pin.")
+            state = fetch_state(vm, car, "charge", cached=args.cached)
+            planned = spot.plan_charge(
+                hours=args.hours, by=args.by, kw=args.kw,
+                battery_percent=state["battery_percent"],
+                ac_limit_percent=state["ac_limit_percent"],
+            )
+            if args.dry_run:
+                return {"code": 0, "data": planned | {"result": "dry run, nothing sent"}}
+            remote.recover_climate2(car)
+            if "°F" in (car.ev_first_departure_climate_temperature_unit,
+                       car.ev_second_departure_climate_temperature_unit):
+                raise CliError("The scheduled climate unit must be Celsius.")
+            controlling = True
+            schedule_req = {"command": "schedule", "action": "charge",
+                            "start": planned["start"], "end": planned["end"], "prefer": False}
+            action_id = send(vm, car, schedule_req)
+            result = confirm(vm, car, action_id)
+            return {"code": {"confirmed": 0, "rejected": 1, "unconfirmed": 3}[result],
+                    "data": planned | {"result": result}}
         if getattr(args, "dry_run", False):
             return {"code": 0, "data": plan(args) | {"result": "dry run, nothing sent"}}
         vm, car = connect(stream)

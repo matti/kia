@@ -81,6 +81,7 @@ dialog .wide{min-height:50px}
 #map-msg{position:absolute;inset:40% 15% auto;text-align:center}
 .credit{text-align:right;font-size:11px;margin:6px 0 17px}
 #coords{font-variant-numeric:tabular-nums}
+#spot-chart{display:block;width:100%;height:auto;margin:10px 0 4px}
 #journeys .list{margin-bottom:20px}
 @media(max-width:365px){.content{padding:0 13px}article{padding:14px}.options button{gap:4px}.shortcuts button{font-size:11px}h2{font-size:17px}}
 @media(min-width:700px){body{border-inline:1px solid #242e40}}

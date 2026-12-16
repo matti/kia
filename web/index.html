@@ -60,6 +60,13 @@
 <div class="actions"><button class="primary" data-command="charge start" data-icon="bolt">Start charging</button><button data-command="charge stop">Stop</button></div>
 </article>
 <article>
+<div class="between"><h2><i data-icon="bolt"></i>Spot price</h2><span id="spot-now" class="hint">-- snt/kWh</span></div>
+<canvas id="spot-chart" width="600" height="170" aria-label="Upcoming spot electricity prices"></canvas>
+<p id="spot-summary">Loading spot prices…</p>
+<div class="pair"><label>Ready by<input id="spot-by" type="time" value="07:00"></label><label>Hours<select id="spot-hours"></select></label></div>
+<button class="wide primary" id="spot-schedule">Schedule cheapest window</button>
+</article>
+<article>
 <h2>Charge limits</h2>
 <div class="pair"><label>AC<select id="ac"></select></label><label>DC<select id="dc"></select></label></div>
 <button class="wide" id="limits">Set limits</button>

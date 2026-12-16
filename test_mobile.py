@@ -35,6 +35,8 @@ class MobileTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 mobile.request(value)
         self.assertTrue(mobile.request(["location", "--cached"])["web_map"])
+        self.assertEqual(mobile.request(["spot"])["argv"], ["spot"])
+        self.assertEqual(mobile.request(["charge", "cheap", "--by", "07:00"])["argv"][:2], ["charge", "cheap"])
 
     def test_wait_for_dedicated_https_listener(self):
         target = "http://127.0.0.1:34000"

@@ -191,3 +191,76 @@ def dashboard(data, columns, now=None, cached=False):
             cells.append(ink(key, MUTED) + ink(value.rjust(size - len(key)), color))
         rows.append("    ".join(cells))
     return "\n" + "\n".join("  " + row.rstrip() for row in rows) + "\n"
+
+
+def _spot_color(slot):
+    if slot.get("selected"):
+        return MINT
+    if slot.get("current"):
+        return CYAN
+    price = slot["snt"]
+    if price >= 20:
+        return CORAL
+    return AMBER if price >= 10 else MUTED
+
+
+def spot_dashboard(data, columns):
+    width = 66 if columns >= 70 else min(columns - 4, 42)
+    line = ink("─" * width, RULE)
+    name = ink(" KIA ", "102233", bg=MINT, bold=True) + ink(" Spot FI", bold=True)
+    now_snt = data.get("now_snt")
+    now_text = "Now  ?" if now_snt is None else f"Now  {now_snt:.2f} snt/kWh"
+    if width >= len(now_text) + 15:
+        header = [name + ink(now_text.rjust(width - 13), CYAN, bold=True)]
+    else:
+        header = [name, ink(now_text, CYAN, bold=True)]
+
+    rows = [*header, line]
+    hourly = data.get("hourly") or []
+    if hourly:
+        height = 6
+        step = 2 if len(hourly) * 2 <= width else 1
+        chart_w = len(hourly) * step
+        prices = [h["snt"] for h in hourly]
+        lo, hi = min(prices), max(prices)
+        span = hi - lo or 1.0
+        levels = [
+            max(1, min(height * 8, round((h["snt"] - lo) / span * (height * 8 - 1)) + 1))
+            for h in hourly
+        ]
+        blocks = " ▁▂▃▄▅▆▇█"
+        for row_idx in range(height - 1, -1, -1):
+            cells = []
+            for h, level in zip(hourly, levels):
+                fill = max(0, min(8, level - row_idx * 8))
+                glyph = blocks[fill] * step
+                cells.append(ink(glyph, _spot_color(h)) if fill else " " * step)
+            rows.append("".join(cells))
+        ticks = [" "] * chart_w
+        every = 3 if step == 2 else 6
+        for idx, h in enumerate(hourly):
+            pos = idx * step
+            if idx % every == 0 and pos + 2 <= chart_w and ticks[pos] == " " and ticks[pos + 1] == " ":
+                if pos == 0 or ticks[pos - 1] == " ":
+                    ticks[pos], ticks[pos + 1] = h["label"][0], h["label"][1]
+        rows.append(ink("".join(ticks).rstrip(), MUTED))
+        rows.append(line)
+
+    win = data.get("window")
+    stats = data.get("stats") or {}
+    summary = []
+    if win:
+        summary.append(("Cheapest window", f"{win['start_hhmm']} - {win['end_hhmm']} ({win['hours']:g} h)", MINT))
+        summary.append(("Window avg", f"{win['avg_snt']:.2f} snt/kWh", MINT))
+        summary.append(("Est. cost", f"~{data['est_kwh']:g} kWh at {data['kw']:g} kW  ·  {data['est_eur']:.2f} €", None))
+    else:
+        summary.append(("Cheapest window", "unavailable", AMBER))
+    if stats.get("min_snt") is not None:
+        summary.append(("24h min/avg/max", f"{stats['min_snt']:.2f} / {stats['avg_snt']:.2f} / {stats['max_snt']:.2f} snt", None))
+    for key, value, color in summary:
+        if len(key) + 1 + len(value) <= width:
+            rows.append(ink(key, MUTED) + ink(value.rjust(width - len(key)), color, bold=(color == MINT)))
+        else:
+            rows.append(ink(key, MUTED))
+            rows.append(ink(value[:width], color, bold=(color == MINT)))
+    return "\n" + "\n".join("  " + row.rstrip() for row in rows) + "\n"

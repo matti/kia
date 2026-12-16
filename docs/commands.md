@@ -58,8 +58,12 @@ kia heat stop
 kia charge
 kia charge start
 kia charge stop
+kia charge cheap --by 07:00
+kia charge cheap --hours 4 --by 07:00 --dry-run
 kia charge limit 80
 kia charge limit 80 90
+kia spot
+kia spot --hours 4 --by 07:00
 kia schedule
 kia schedule charge 22:00 06:00
 kia schedule charge off
@@ -72,6 +76,18 @@ to read the cached status without waking the car. A single limit applies to both
 With two limits the order is AC then DC. Starting and stopping charging
 does not rewrite the limits or schedule. A missing cable reading does not
 block either request.
+
+`kia spot` fetches public 15-minute Finnish spot electricity prices (VAT included)
+from `api.porssisahko.net` without waking the car or touching Kia Connect.
+Use `--hours` (default 4), `--by HH:MM` (Helsinki deadline) and `--kw` (default 3.6)
+to preview the cheapest contiguous charging window and cost estimate.
+
+`kia charge cheap` schedules the car's off-peak charging window (exclusive mode,
+requiring `kia pin`) for the cheapest contiguous spot window within the next 24 hours
+or before `--by HH:MM`. Without `--hours`, it reads the car's battery percentage and
+AC charge limit (`--cached` skips waking the car) and estimates grid charging hours
+at `--kw` (default 3.6 kW at 90% AC efficiency on the 64 kWh battery). Pass `--dry-run`
+to preview the chosen window and estimated cost without writing to the car.
 
 Schedules require a PIN. `kia schedule` requests live settings by default;
 use `kia schedule --cached` to read the cache instead. Times use the vehicle clock. Charging windows are

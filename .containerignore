@@ -6,5 +6,6 @@
 !streetmap.py
 !mapdata.py
 !parking.py
+!spot.py
 !server.py
 !commands.py
