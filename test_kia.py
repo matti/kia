@@ -79,11 +79,11 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.invoke("heat", "22")[0], 1)
         self.vm.start_climate.assert_not_called()
 
-    def test_cached_reads(self):
+    def test_live_and_cached_reads(self):
         self.car.odometer = (100, "mi")
         self.car.ev_battery_percentage = 0
         self.car.air_control_is_on = 3
-        code, out, _ = self.invoke("status", "--json")
+        code, out, _ = self.invoke("status", "--cached", "--json")
         self.assertEqual(code, 0)
         data = json.loads(out)
         self.assertEqual(data["km"], 160.934)
@@ -91,10 +91,56 @@ class CliTest(unittest.TestCase):
         self.assertEqual(data["battery_percent"], 0)
         self.assertIsNone(data["defrost_on"])
         self.vm.update_vehicle_with_cached_state.assert_called_once_with("one")
-        self.assertEqual(self.invoke("km")[1], "160.934\n")
         self.vm.force_refresh_vehicle_state.assert_not_called()
+        self.assertEqual(self.invoke("km", "--cached")[1], "160.934\n")
+        self.vm.force_refresh_vehicle_state.assert_not_called()
+
+        self.vm.update_vehicle_with_cached_state.reset_mock()
+        def forced_without_km(_):
+            self.car.odometer = (None, None)
+            self.car.ev_battery_percentage = 80
+        def cached_with_km(_):
+            self.car.odometer = (100, "mi")
+        self.vm.force_refresh_vehicle_state.side_effect = forced_without_km
+        self.vm.update_vehicle_with_cached_state.side_effect = cached_with_km
+        code, out, _ = self.invoke("status", "--json")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["km"], 160.934)
+        self.vm.force_refresh_vehicle_state.assert_called_once_with("one")
+        self.vm.update_vehicle_with_cached_state.assert_called_once_with("one")
+        self.assertEqual(self.invoke("km")[1], "160.934\n")
+
+        self.vm.force_refresh_vehicle_state.reset_mock()
+        self.vm.update_vehicle_with_cached_state.reset_mock()
+        self.car.ccu_ccs2_protocol_support = 1
+        self.assertEqual(self.invoke("status", "--json")[0], 0)
+        self.vm.force_refresh_vehicle_state.assert_called_once_with("one")
+        self.vm.update_vehicle_with_cached_state.assert_not_called()
         self.vm.start_climate.assert_not_called()
         self.vm.stop_climate.assert_not_called()
+
+    def test_legacy_refresh_merge_and_fallback(self):
+        t_new = datetime(2026, 12, 16, 14, 0, tzinfo=UTC)
+        t_old = datetime(2026, 12, 16, 13, 0, tzinfo=UTC)
+        def set_forced(_):
+            self.car.last_updated_at = t_new
+            self.car.odometer = (None, None)
+            self.car.ev_battery_percentage = 77
+        def set_older_cached(_):
+            self.car.last_updated_at = t_old
+            self.car.odometer = (52489.4, "km")
+            self.car.ev_battery_percentage = 70
+        self.vm.force_refresh_vehicle_state.side_effect = set_forced
+        self.vm.update_vehicle_with_cached_state.side_effect = set_older_cached
+        data = json.loads(self.invoke("status", "--json")[1])
+        self.assertEqual(data["battery_percent"], 77)
+        self.assertEqual(data["km"], 52489.4)
+        self.assertEqual(datetime.fromisoformat(data["updated"]), t_new)
+
+        self.vm.update_vehicle_with_cached_state.side_effect = RuntimeError("private")
+        data = json.loads(self.invoke("status", "--json")[1])
+        self.assertEqual(data["battery_percent"], 77)
+        self.assertIsNone(data["km"])
 
     def test_unavailable_km(self):
         self.assertEqual(self.invoke("km")[0], 1)
@@ -162,8 +208,15 @@ class CliTest(unittest.TestCase):
 
     def test_dashboard_only_for_interactive_status(self):
         with patch.dict(os.environ, KIA_COLUMNS="80", NO_COLOR=""):
-            self.assertIn("\033[", self.invoke("status")[1])
-            self.assertNotIn("\033[", self.invoke("status", "--plain")[1])
+            live_out = self.invoke("status")[1]
+            self.assertIn("\033[", live_out)
+            self.assertIn("Live", live_out)
+            cached_out = self.invoke("status", "--cached")[1]
+            self.assertIn("Cached", cached_out)
+            plain_out = self.invoke("status", "--plain")[1]
+            self.assertNotIn("\033[", plain_out)
+            self.assertIn("live status", plain_out)
+            self.assertIn("cached status", self.invoke("status", "--cached", "--plain")[1])
             self.assertIsNone(json.loads(self.invoke("status", "--json")[1])["plugged_in"])
         with patch.dict(os.environ, KIA_COLUMNS="80", NO_COLOR="1"):
             self.assertNotIn("\033[", self.invoke("status")[1])
@@ -186,8 +239,9 @@ class CliTest(unittest.TestCase):
             plain = re.sub(r"\033\[[0-9;]*m", "", output)
             self.assertLess(max(map(len, plain.splitlines())), width)
             self.assertEqual("▀" in plain, width >= 70)
-            for value in ("75%", "291 km", "42 424.2 km", "Cable ?", "Charging off"):
+            for value in ("Live", "75%", "291 km", "42 424.2 km", "Cable ?", "Charging off"):
                 self.assertIn(value, plain)
+        self.assertIn("Cached", re.sub(r"\033\[[0-9;]*m", "", dashboard(data, 80, now, cached=True)))
 
     def test_gauge_boundaries(self):
         self.assertEqual(gauge(None, 28).count("·"), 28)

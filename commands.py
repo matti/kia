@@ -31,17 +31,19 @@ def parse_args(argv):
     commands = parser.add_subparsers(dest="command", required=True)
     for name, description in (
         ("server", "Show service and parking collector health"),
-        ("status", "Show cached vehicle status without forcing a refresh"),
-        ("km", "Read the cached odometer in kilometres"),
+        ("status", "Request fresh vehicle status from the car (may wake the car)"),
+        ("km", "Request the odometer in kilometres (may wake the car)"),
         ("heat", "Set cabin temperature or stop with 'kia heat stop'"),
     ):
         sub = commands.add_parser(name, help=description, allow_abbrev=False)
         sub.add_argument("--json", action="store_true", help="Print structured output")
         if name == "status":
-            sub.add_argument("--refresh", action="store_true", help="Request a fresh status (wakes car)")
+            sub.add_argument("--cached", action="store_true", help="Read cached status without waking the car")
             style = sub.add_mutually_exclusive_group()
             style.add_argument("--plain", action="store_true", help="Use the plain text list")
             style.add_argument("--color", action="store_true", help="Force the color dashboard")
+        if name == "km":
+            sub.add_argument("--cached", action="store_true", help="Read cached odometer without waking the car")
         if name == "heat":
             sub.add_argument("--dry-run", action="store_true", help="Preview offline")
             sub.add_argument("celsius", type=temperature, metavar="°C|stop",
@@ -66,7 +68,7 @@ def parse_args(argv):
 def plan(args):
     if args.command not in ("heat", "stop"):
         return {key: value for key, value in vars(args).items()
-                if key not in ("dry_run", "json") and value is not None}
+                if key not in ("dry_run", "json", "cached") and value is not None}
     request = {"command": args.command}
     if args.command == "heat":
         request.update(celsius=args.celsius, minutes=args.minutes or 5, defrost=args.defrost,
@@ -101,6 +103,7 @@ def add_commands(commands):
         return sub
 
     charge = command("charge", "Show charging status, start, stop or set limits")
+    charge.add_argument("--cached", action="store_true", help="Read cached status without waking the car")
     charge.add_argument("action", choices=("status", "start", "stop", "limit"),
                         default="status", nargs="?")
     charge.add_argument("ac", type=int, nargs="?", help="AC target percentage for limit")
@@ -119,6 +122,7 @@ def add_commands(commands):
     nav.add_argument("name", nargs="?", default="Destination")
 
     schedule = command("schedule", "View or change departures and charging times", read=True)
+    schedule.add_argument("--cached", action="store_true", help="Read cached schedules without waking the car")
     modes = schedule.add_subparsers(dest="action")
     heat = command("heat", "Set a departure time or disable a slot", parent=modes)
     heat.add_argument("start", help="Departure HH:MM or off")
@@ -151,6 +155,8 @@ def validate(parser, args):
                 parser.error("use --seat driver|passenger|rear-left|rear-right "
                              "off|low|med|high|cool-low|cool-med|cool-high")
     if args.command == "charge":
+        if args.action != "status" and args.cached:
+            parser.error("--cached only applies to kia charge status")
         if args.action == "limit":
             if args.dc is None:
                 args.dc = args.ac
@@ -164,6 +170,8 @@ def validate(parser, args):
         if not args.name.isprintable():
             parser.error("use a printable destination name")
     elif args.command == "schedule" and args.action:
+        if args.cached:
+            parser.error("--cached only applies when viewing schedules")
         if args.start == "off":
             if (args.action == "heat" and (args.target is not None or args.days or args.defrost)
                     or args.action == "charge" and (args.end or args.prefer)):

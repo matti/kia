@@ -62,9 +62,9 @@ def display(args, data):
         columns = int(os.getenv("KIA_COLUMNS", "80" if args.color else "0"))
         color = args.color or not (args.plain or os.getenv("NO_COLOR"))
         if color and columns >= 36:
-            print(dashboard(data, columns, refresh=args.refresh))
+            print(dashboard(data, columns, cached=args.cached))
             return
-        print("Kia Connect  /  " + ("requested update" if args.refresh else "cached status"))
+        print("Kia Connect  /  " + ("cached status" if args.cached else "live status"))
         for field, label, unit in (
             ("updated", "Updated", ""), ("km", "Odometer", " km"),
             ("battery_percent", "Battery", "%"), ("range_km", "Range", " km"),

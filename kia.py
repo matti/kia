@@ -5,6 +5,7 @@ import json
 import os
 import re
 import time
+from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -102,6 +103,41 @@ def snapshot(car, command):
     }
 
 
+def _timestamp(data):
+    stamp = data.get("updated")
+    return datetime.fromisoformat(stamp).timestamp() if stamp else None
+
+
+def fetch_state(vm, car, command, cached=False):
+    if cached:
+        vm.update_vehicle_with_cached_state(car.id)
+        return snapshot(car, command)
+    vm.force_refresh_vehicle_state(car.id)
+    if car.ccu_ccs2_protocol_support:
+        return snapshot(car, command)
+    # Legacy EU force refresh returns /status without odometer or CCS2-only fields
+    # while updating /ccs2/carstatus/latest with the new snapshot.
+    forced = (None if command == "km" and kilometres(car.odometer, car.odometer_unit) is None
+              else snapshot(car, command))
+    # Clear the monotonic guard so a stale /latest snapshot cannot hide behind forced's timestamp.
+    car._last_updated_at = None
+    try:
+        vm.update_vehicle_with_cached_state(car.id)
+    except Exception:
+        if forced is not None:
+            return forced
+        raise
+    latest = snapshot(car, command)
+    if forced is None:
+        return latest
+    t_forced, t_latest = _timestamp(forced), _timestamp(latest)
+    if t_forced is not None and (t_latest is None or t_latest < t_forced):
+        if forced.get("km") is None and latest.get("km") is not None:
+            forced["km"] = latest["km"]
+        return forced
+    return latest
+
+
 def send(vm, car, request):
     if car.engine_type != ENGINE_TYPES.EV:
         raise CliError("Remote control requires a verified electric vehicle.")
@@ -159,15 +195,13 @@ def execute(args, stream, database=None):
         if (args.command in ("km", "status")
                 or (args.command == "charge" and args.action == "status")
                 or (args.command == "schedule" and not args.action)):
-            if getattr(args, "refresh", False):
-                vm.force_refresh_vehicle_state(car.id)
-            else:
-                vm.update_vehicle_with_cached_state(car.id)
-            return {"code": 0, "data": snapshot(car, args.command)}
+            return {"code": 0, "data": fetch_state(vm, car, args.command, cached=getattr(args, "cached", False))}
         request = plan(args)
         if args.command == "schedule" and vm.pin:
             # The combined Kia endpoint also writes the unchanged schedule slots.
-            vm.update_vehicle_with_cached_state(car.id)
+            vm.force_refresh_vehicle_state(car.id)
+            if not car.ccu_ccs2_protocol_support:
+                vm.update_vehicle_with_cached_state(car.id)
             remote.recover_climate2(car)
             if "°F" in (car.ev_first_departure_climate_temperature_unit,
                        car.ev_second_departure_climate_temperature_unit):

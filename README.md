@@ -70,17 +70,18 @@ issuance records the node name in [public certificate logs](https://tailscale.co
 No Funnel is required. `kiad web off` stops the phone interface and keeps
 the node identity for reuse. Remove the node in Tailscale to revoke it.
 
-The **Vehicle** tab reads cached status. Tap the refresh icon to request
-live data. The **Map** tab starts with cached coordinates and offers a
-separate **Live GPS** button. Remote controls ask for confirmation before
-sending. Status pages can still show older readings after a successful command.
+The **Vehicle** tab requests live status from the car. Tap the refresh icon
+to fetch a fresh reading. The **Map** tab requests live GPS on open and
+falls back to the newest cached point if needed, with a separate **Live GPS**
+button to retry. Remote controls ask for confirmation before sending. Status
+pages can still show older readings after a successful command.
 
 ## Everyday commands
 
 | Task | Command |
 | --- | --- |
-| Check the last reported battery, range, locks and warnings | `kia status` |
-| Request an update from the car | `kia status --refresh` |
+| Request live battery, range, locks and warnings from the car | `kia status` |
+| Read cached status without waking the car | `kia status --cached` |
 | Read the odometer as a number | `kia km` |
 | Warm up the cabin and defrost the windshield | `kia heat 22.5 --minutes 10 --defrost` |
 | Stop climate control | `kia heat stop` |

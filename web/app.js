@@ -123,7 +123,7 @@ function confirmCommand(argv,title=actions[argv.join(" ")],text="Send this comma
       if(data.command==="heat") result+=" Requested "+data.celsius+" °C. "+
           (data.reported_celsius==null?"Car target unavailable.":"Car target "+data.reported_celsius+" °C.");
       sheet("Confirmed",result);
-      addButton("Done",()=>{modal.close();refresh(false);},"primary");
+      addButton("Done",()=>{modal.close();refresh();},"primary");
     }catch(e){
       sheet("Command not confirmed",e.message);
       addButton("Close",()=>modal.close());
@@ -170,17 +170,13 @@ function showStatus(s){
     options($(id),[["","Select"],...[50,60,70,80,90,100].map(v=>[v,v+"%"])],n??"");
   }
 }
-async function refresh(force){
+async function refresh(){
   if(busy) return;
-  $("age").textContent=force?"Contacting car…":"Checking status…";
-  try{showStatus(await api(force?["status","--refresh"]:["status"]));}
+  $("age").textContent="Contacting car…";
+  try{showStatus(await api(["status"]));}
   catch(e){$("age").textContent="Update failed";$("age").className="old";message(e.message);}
 }
-$("refresh").onclick=()=>{
-  sheet("Update vehicle","A live request may wake the car.");
-  addButton("Request live status",()=>{modal.close();refresh(true);},"primary");
-  addButton("Check cached status",()=>{modal.close();refresh(false);});
-};
+$("refresh").onclick=()=>refresh();
 $("doors").onclick=()=>choose("Door locks",car.is_locked?["unlock","lock"]:["lock","unlock"]);
 all("[data-extra]").forEach(b=>b.onclick=()=>b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")!=="true"));
 function adjust(change){
@@ -352,7 +348,7 @@ function loadPendingView(){
   const key=pendingView;
   pendingView=null;
   if(key!==view)return;
-  if(key==="map"&&!fix)locate(false);
+  if(key==="map"&&!fix)locate(true);
   if(key==="trips")trips();
 }
 $("day").onchange=()=>{pendingView="trips";loadPendingView();};
@@ -372,4 +368,4 @@ all("[data-tab]").forEach(b=>b.onclick=()=>tab(b.dataset.tab));
 document.addEventListener("visibilitychange",()=>{
   if(!document.hidden){stamp();if(fix)$("fix").textContent=fix.source+" · "+timeText(fix.position_updated);}
 });
-refresh(false);
+refresh();

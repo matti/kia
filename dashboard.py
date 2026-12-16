@@ -128,13 +128,13 @@ def detail_rows(data):
     return rows
 
 
-def dashboard(data, columns, now=None, refresh=False):
+def dashboard(data, columns, now=None, cached=False):
     wide = columns >= 70
     width = 66 if wide else min(columns - 4, 42)
     panel = 28 if wide else width
     stamp = age(data["updated"], now if now is not None else time.time())
     name = ink(" KIA ", "102233", bg=MINT, bold=True) + ink(" e-Soul", bold=True)
-    mode = "Refresh" if refresh else "Cached"
+    mode = "Cached" if cached else "Live"
     label = mode + "  " + stamp
     if width >= len(label) + 14:
         header = [name + ink(label.rjust(width - 12), MUTED)]

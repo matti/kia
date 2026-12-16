@@ -128,15 +128,21 @@ class RemoteTest(unittest.TestCase):
     def test_read_commands(self):
         self.vm.api._get_location.return_value = {
             "coord": {"lat": 60.17, "lon": 24.94}, "time": "20270115080001"}
-        for command in ("details", "location", "schedule", "trips 2026-10", "trips 2026-10-10"):
+        for command in ("details", "schedule", "charge"):
+            code, out, _ = self.invoke(command + " --json")
+            self.assertEqual(code, 0, command)
+            json.loads(out)
+        self.assertEqual(self.vm.force_refresh_vehicle_state.call_count, 3)
+
+        self.vm.force_refresh_vehicle_state.reset_mock()
+        for command in ("status --cached", "charge --cached", "schedule --cached",
+                        "location", "trips 2026-10", "trips 2026-10-10"):
             code, out, _ = self.invoke(command + " --json")
             self.assertEqual(code, 0, command)
             json.loads(out)
         self.vm.update_month_trip_info.assert_called_once_with("one", "202610")
         self.vm.update_day_trip_info.assert_called_once_with("one", "20261010")
         self.vm.force_refresh_vehicle_state.assert_not_called()
-        self.assertEqual(self.invoke("status --refresh")[0], 0)
-        self.vm.force_refresh_vehicle_state.assert_called_once_with("one")
 
     def test_location_uses_direct_gps_before_any_cache(self):
         stamp = datetime.fromtimestamp(1800000001, UTC)
@@ -186,6 +192,7 @@ class RemoteTest(unittest.TestCase):
 
     def test_invalid_args(self):
         for command in ("charge stop 80", "charge limit", "charge limit 120", "charge limit 80 85",
+                        "charge stop --cached", "status --refresh", "schedule --cached heat 07:30 23",
                         "schedule heat 25:00 23", "schedule heat 10:00 20 --days xyz",
                         "schedule charge 23:00", "schedule heat off 25", "navigate 91 0",
                         "windows all", "trips 2026-02-31"):

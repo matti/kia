@@ -22,12 +22,13 @@ kia heat stop
   70 columns or more. Narrow terminals use a compact view. Use `--plain`
   or `NO_COLOR=1` for text. Piped output stays plain by default.
   Use `kia status --color` to explicitly request colors.
-- `status` and `km` read the Kia cloud cache. Check the update time before
+- `status` and `km` request a live update from the car and may wake it.
+  Use `--cached` on `status`, `km`, `charge` or `schedule` to read the Kia
+  cloud cache instead without waking the car. Check the update time before
   relying on it. The blower field indicates airflow, which can also come from cooling.
   `Cable ?` means the car did not confirm the plug state. An idle cable
   can report the same signal as a disconnected one.
   `km` prints only the number. Read and control commands accept `--json`.
-  `kia status --refresh` requests an update from the car and may wake it.
 - `heat` requests cabin climate control. The system can also cool the cabin
   if the selected setpoint is below the current temperature. The library
   encodes 14 to 31.5 °C in half-degree steps. The requested duration defaults
@@ -67,12 +68,14 @@ kia schedule heat 07:30 23 --days mon,tue,wed,thu,fri --defrost
 kia schedule heat off --slot 1
 ```
 
-`charge` reads the cached status. A single limit applies to both AC and DC.
+`charge` requests live charging status by default; use `kia charge --cached`
+to read the cached status without waking the car. A single limit applies to both AC and DC.
 With two limits the order is AC then DC. Starting and stopping charging
 does not rewrite the limits or schedule. A missing cable reading does not
 block either request.
 
-Schedules require a PIN. Times use the vehicle clock. Charging windows are
+Schedules require a PIN. `kia schedule` requests live settings by default;
+use `kia schedule --cached` to read the cache instead. Times use the vehicle clock. Charging windows are
 exclusive by default. Add `--prefer` to allow charging outside the window.
 Climate schedules specify departure time, defaulting to daily and slot 1.
 Use `--slot 2` for the other departure. The library encodes 17 to 27 °C
