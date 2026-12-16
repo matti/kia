@@ -112,23 +112,23 @@ class RemoteTest(unittest.TestCase):
 
     def test_all_dry_runs_are_offline(self):
         for command in ("fry", "charge stop", "charge start", "charge limit 80", "lock", "unlock",
-                        "windows vent", "valet on", "lights", "horn", "navigate 60 24",
-                        "port close", "schedule heat 07:30 23", "schedule charge 22:00 06:00"):
+                        "valet on", "lights", "horn", "navigate 60 24",
+                        "schedule heat 07:30 23", "schedule charge 22:00 06:00"):
             code, out, _ = self.invoke(command + " --dry-run --json")
             self.assertEqual(code, 0)
             self.assertIn("nothing sent", json.loads(out)["result"])
         fry_plan = json.loads(self.invoke("fry --dry-run --json")[1])
         self.assertEqual((fry_plan["command"], fry_plan["celsius"], fry_plan["minutes"],
-                          fry_plan["defrost"], fry_plan["wheel"], fry_plan["rear"],
-                          fry_plan["seats"]),
-                         ("heat", 23.0, 30, True, True, False, {}))
+                          fry_plan["defrost"], fry_plan["wheel"], fry_plan["rear"]),
+                         ("heat", 23.0, 30, True, True, True))
+        self.assertNotIn("seats", fry_plan)
         self.manager.assert_not_called()
 
     def test_pin_required_before_control(self):
-        code, _, err = self.invoke("windows open")
+        code, _, err = self.invoke("lights")
         self.assertEqual(code, 1)
         self.assertIn("kia pin", err)
-        self.vm.set_windows_state.assert_not_called()
+        self.vm.start_hazard_lights.assert_not_called()
 
     def test_read_commands(self):
         self.vm.api._get_location.return_value = {
@@ -200,7 +200,7 @@ class RemoteTest(unittest.TestCase):
                         "charge stop --cached", "status --refresh", "schedule --cached heat 07:30 23",
                         "schedule heat 25:00 23", "schedule heat 10:00 20 --days xyz",
                         "schedule charge 23:00", "schedule heat off 25", "navigate 91 0",
-                        "windows all", "trips 2026-02-31"):
+                        "windows open", "port open", "heat 23 --seat driver high", "trips 2026-02-31"):
             with self.subTest(command=command), self.assertRaises(SystemExit):
                 self.invoke(command)
         self.manager.assert_not_called()
@@ -225,18 +225,14 @@ class RemoteTest(unittest.TestCase):
             self.assertEqual(payload("charge " + action)["action"], action)
             self.assertTrue(post.call_args.args[0].endswith("/control/charge"))
         self.assertEqual(payload("heat 30 --wheel --rear")["options"]["heating1"], 4)
-        seats = payload("heat 24 --seat driver high --seat passenger low")
-        self.assertEqual(seats["options"]["seatHeaterVentCMD"],
-                         {"drvSeatOptCmd": 8, "astSeatOptCmd": 6})
         self.assertEqual(payload("heat 30")["tempCode"], "20H")
         fry = payload("fry")
         self.assertEqual(fry["tempCode"], "12H")
         self.assertEqual(fry["options"]["igniOnDuration"], 30)
         self.assertTrue(fry["options"]["defrost"])
-        self.assertEqual(fry["options"]["heating1"], 3)
+        self.assertEqual(fry["options"]["heating1"], 4)
         self.assertNotIn("seatHeaterVentCMD", fry["options"])
-        for cmd in ("lock", "unlock", "lights", "horn", "valet off", "port open",
-                    "navigate 60 24", "windows close", "windows open", "windows vent"):
+        for cmd in ("lock", "unlock", "lights", "horn", "valet off", "navigate 60 24"):
             self.assertTrue(payload(cmd), cmd)
         self.assertEqual(payload("charge limit 70 90")["targetSOClist"],
                          [{"plugType": 0, "targetSOClevel": 90}, {"plugType": 1, "targetSOClevel": 70}])

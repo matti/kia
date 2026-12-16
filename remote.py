@@ -4,15 +4,15 @@ import math
 import time
 from dataclasses import asdict
 from datetime import UTC, datetime, time as clock
-from commands import DAYS, HELSINKI, LEVELS, SEATS
+from commands import DAYS, HELSINKI
 
 from hyundai_kia_connect_api import (
-    POICoord, POIInfo, WINDOW_STATE, WindowRequestOptions,
+    POICoord, POIInfo,
     ScheduleChargingClimateRequestOptions as Schedule,
 )
 from hyundai_kia_connect_api.utils import get_child_value, parse_datetime
 
-PIN_COMMANDS = {"windows", "lights", "horn", "navigate", "valet", "port", "schedule"}
+PIN_COMMANDS = {"lights", "horn", "navigate", "valet", "schedule"}
 
 
 class CliError(Exception):
@@ -92,11 +92,6 @@ def dispatch(vm, car, request):
         return {"start": vm.start_charge, "stop": vm.stop_charge}[action](car.id)
     if command == "schedule":
         return vm.schedule_charging_and_climate(car.id, schedule_options(request))
-    if command == "windows":
-        state = {"close": WINDOW_STATE.CLOSED, "open": WINDOW_STATE.OPEN,
-                 "vent": WINDOW_STATE.VENTILATION}[action]
-        return vm.set_windows_state(car.id, WindowRequestOptions(
-            front_left=state, front_right=state, back_left=state, back_right=state))
     if command == "navigate":
         coords = POICoord(lat=request["latitude"], lon=request["longitude"])
         return vm.set_navigation(car.id, [POIInfo(name=request["name"], coord=coords)])
@@ -104,7 +99,6 @@ def dispatch(vm, car, request):
         ("lock", None): vm.lock, ("unlock", None): vm.unlock,
         ("lights", None): vm.start_hazard_lights, ("horn", None): vm.start_hazard_lights_and_horn,
         ("valet", "on"): vm.start_valet_mode, ("valet", "off"): vm.stop_valet_mode,
-        ("port", "open"): vm.open_charge_port, ("port", "close"): vm.close_charge_port,
     }
     return methods[command, action](car.id)
 

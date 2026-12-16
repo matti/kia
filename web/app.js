@@ -7,7 +7,6 @@ const paths = {
   lock:"M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3",
   unlock:"M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0 M12 14v3",
   lights:"M10 5C6 5 3 8 3 12s3 7 7 7h3V5z M17 7h4 M17 12h5 M17 17h4",
-  window:"M3 19V5h10l8 9v5z M3 14h18",
   more:"M5 12h.2 M12 12h.2 M19 12h.2",
   fan:"M12 12C3 10 5 2 10 3c4 1-1 6 2 9 2-9 10-7 9-2-1 4-6-1-9 2 9 2 7 10 2 9-4-1 1-6-2-9-2 9-10 7-9 2 1-4 6 1 9-2z",
   wind:"M7 17 2 8q10-6 20 0l-5 9 M9 19q-2-2 0-4t0-4 M12 19q-2-2 0-4t0-4 M15 19q-2-2 0-4t0-4",
@@ -19,7 +18,6 @@ const paths = {
   car:"M3 11l3-6h12l3 6v8h-3v-2H6v2H3z M3 11h18 M6 14h2 M16 14h2",
   pin:"M12 22S4 14 4 10a8 8 0 0 1 16 0c0 4-8 12-8 12z M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
   route:"M8 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0 M8 6h9a3 3 0 0 1 0 6H7a3 3 0 0 0 0 6h9 M21 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0",
-  plug:"M8 3v5 M16 3v5 M5 8h14v3a7 7 0 0 1-14 0z M12 18v4",
   minus:"M5 12h14",plus:"M5 12h14 M12 5v14",close:"M6 6l12 12 M18 6 6 18",
   copy:"M9 9h11v12H9z M15 6V3H4v12h2"
 };
@@ -36,8 +34,7 @@ const state=(v,on="On",off="Off")=>v==null?"Unknown":v?on:off;
 const localDay=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Helsinki"});
 const actions={lock:"Lock doors",unlock:"Unlock doors",lights:"Flash lights",horn:"Sound horn and flash lights",
   "heat stop":"Stop climate","charge start":"Start charging","charge stop":"Stop charging",
-  "windows open":"Open all windows","windows close":"Close all windows","windows vent":"Vent all windows",
-  "valet on":"Enable valet mode","valet off":"Disable valet mode","port open":"Open charge port","port close":"Close charge port"};
+  "valet on":"Enable valet mode","valet off":"Disable valet mode"};
 function timeText(stamp) {
   if (!stamp) return "Time unknown";
   const delta=Math.floor((Date.now()-Date.parse(stamp))/60000);
@@ -253,13 +250,11 @@ async function schedule(){
 function panel(key){
   if(key==="more"){
     sheet("More controls");
-    for(const [title,action] of [["Schedules","schedule"],["Charge port","port"],["Send destination","navigate"],["Valet mode","valet"]])
+    for(const [title,action] of [["Schedules","schedule"],["Send destination","navigate"],["Valet mode","valet"]])
       addButton(title,()=>panel(action));
     addButton(actions.horn,()=>confirmCommand(["horn"]));
   } else if(key==="schedule") schedule();
   else if(key==="navigate") navigation();
-  else if(key==="windows") choose("Windows",["windows vent","windows close","windows open"]);
-  else if(key==="port") choose("Charge port",["port open","port close"]);
   else if(key==="valet") choose("Valet mode",["valet on","valet off"]);
 }
 all("[data-panel]").forEach(b=>b.onclick=()=>panel(b.dataset.panel));

@@ -96,7 +96,6 @@ def display(args, data):
             action = f"Requested {args.celsius:g} °C for {data['minutes']} min"
             extras = [label for key, label in (("defrost", "windshield defrost"),
                       ("wheel", "steering wheel heat"), ("rear", "rear window heat")) if data[key]]
-            extras.extend(f"{seat} seat {level}" for seat, level in data["seats"].items())
             if extras:
                 action += " with " + ", ".join(extras)
         print(f"{action} ({data['result']})")

@@ -36,12 +36,7 @@ kia heat stop
   to five minutes. The CLI accepts 1 to 30 minutes. The vehicle can apply
   its own limits. `--defrost` requests front windshield defrost. Use
   `--wheel` and `--rear` for the steering wheel and rear window heaters.
-  Repeat `--seat driver high` for individual seats. Names are `driver`,
-  `passenger`, `rear-left` and `rear-right` for a left-hand-drive car.
-  Levels are `off`, `low`, `med`, `high`, `cool-low`, `cool-med` and `cool-high`.
-  Availability depends on vehicle hardware and Kia's remote service.
-  Remote seat heating is rejected with `ServiceTemporaryUnavailable` on this e-Soul.
-- `fry` is a shortcut for `kia heat 23 --minutes 30 --defrost --wheel`
+- `fry` is a shortcut for `kia heat 23 --minutes 30 --defrost --wheel --rear`
   and accepts `--dry-run` and `--json`.
 - After a confirmed heat request the CLI reads the cache up to three
   times, looking for a new timestamp. For example, `kia heat 30` sends
@@ -158,14 +153,11 @@ endpoint. JSON includes `start_position` and `end_position` when available.
 | `kia location` | Request GPS and show the car on a map |
 | `kia trips`, `kia trips YYYY-MM-DD`, `kia trips YYYY-MM` | Read today, a day or a month |
 | `kia lock`, `kia unlock` | Control the doors |
-| `kia windows open`, `close` or `vent` | Set all windows |
-| `kia port open`, `kia port close` | Request charging door movement |
 | `kia lights`, `kia horn` | Flash hazards or flash with horn |
 | `kia valet on`, `kia valet off` | Toggle valet mode |
 | `kia navigate LAT LON "Name"` | Send a destination |
 
-Windows, charging door, lights, horn, valet mode and navigation use the
-PIN. A command in the library does not guarantee support on this trim.
+Lights, horn, valet mode, navigation and schedules use the PIN.
 Append `--dry-run` to any control to preview it offline. Coordinates and
 destination names supplied as arguments may appear in shell history.
 

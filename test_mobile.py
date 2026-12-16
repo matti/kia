@@ -30,7 +30,8 @@ class MobileTest(unittest.TestCase):
                 self.assertFalse(mobile.authorized(headers, CONFIG, True))
 
     def test_no_admin_or_shell(self):
-        for value in (None, {}, [], ["setup"], ["pin"], ["web"], ["heat", 23], ["status", "-h"]):
+        for value in (None, {}, [], ["setup"], ["pin"], ["web"], ["heat", 23],
+                      ["windows", "open"], ["port", "open"], ["status", "-h"]):
             with self.assertRaises(ValueError):
                 mobile.request(value)
         self.assertTrue(mobile.request(["location", "--cached"])["web_map"])

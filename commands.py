@@ -5,10 +5,6 @@ from zoneinfo import ZoneInfo
 
 HELSINKI = ZoneInfo("Europe/Helsinki")
 DAYS = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
-SEATS = {"driver": "front_left_seat", "passenger": "front_right_seat",
-         "rear-left": "rear_left_seat", "rear-right": "rear_right_seat"}
-LEVELS = {"off": 2, "cool-low": 3, "cool-med": 4, "cool-high": 5,
-          "low": 6, "med": 7, "high": 8}
 
 
 def temperature(text):
@@ -34,7 +30,7 @@ def parse_args(argv):
         ("status", "Request fresh vehicle status from the car (may wake the car)"),
         ("km", "Request the odometer in kilometres (may wake the car)"),
         ("heat", "Set cabin temperature or stop with 'kia heat stop'"),
-        ("fry", "Shortcut for 'kia heat 23 --minutes 30 --defrost --wheel'"),
+        ("fry", "Shortcut for 'kia heat 23 --minutes 30 --defrost --wheel --rear'"),
     ):
         sub = commands.add_parser(name, help=description, allow_abbrev=False)
         sub.add_argument("--json", action="store_true", help="Print structured output")
@@ -54,8 +50,6 @@ def parse_args(argv):
             sub.add_argument("--defrost", action="store_true", help="Request windshield defrost")
             sub.add_argument("--wheel", action="store_true", help="Request steering wheel heat")
             sub.add_argument("--rear", action="store_true", help="Request rear window heat")
-            sub.add_argument("--seat", metavar=("SEAT", "LEVEL"), nargs=2, action="append",
-                             help="E.g. --seat driver high. Repeat for more seats")
             sub.add_argument("--minutes", type=int, choices=range(1, 31),
                              metavar="1-30", help="Requested duration in minutes (default 5)")
     add_commands(commands)
@@ -67,10 +61,9 @@ def parse_args(argv):
         args.minutes = 30
         args.defrost = True
         args.wheel = True
-        args.rear = False
-        args.seat = None
+        args.rear = True
     if args.command == "heat" and args.celsius == "stop":
-        if args.defrost or args.wheel or args.rear or args.seat or args.minutes is not None:
+        if args.defrost or args.wheel or args.rear or args.minutes is not None:
             parser.error("kia heat stop does not accept heating options")
         args.command = "stop"
     return args
@@ -83,7 +76,7 @@ def plan(args):
     request = {"command": args.command}
     if args.command == "heat":
         request.update(celsius=args.celsius, minutes=args.minutes or 5, defrost=args.defrost,
-                       wheel=args.wheel, rear=args.rear, seats=dict(args.seat or []))
+                       wheel=args.wheel, rear=args.rear)
     return request
 
 
@@ -124,8 +117,6 @@ def add_commands(commands):
     command("unlock", "Unlock the doors")
     command("lights", "Flash hazard lights")
     command("horn", "Sound horn and flash hazard lights")
-    command("windows", "Control all windows").add_argument("action", choices=("open", "close", "vent"))
-    command("port", "Control the charging door").add_argument("action", choices=("open", "close"))
     command("valet", "Switch valet mode").add_argument("action", choices=("on", "off"))
     nav = command("navigate", "Send a destination to the car")
     nav.add_argument("latitude", type=float)
@@ -160,11 +151,6 @@ def add_commands(commands):
 
 
 def validate(parser, args):
-    if args.command == "heat" and args.seat:
-        for seat, level in args.seat:
-            if seat not in SEATS or level not in LEVELS:
-                parser.error("use --seat driver|passenger|rear-left|rear-right "
-                             "off|low|med|high|cool-low|cool-med|cool-high")
     if args.command == "charge":
         if args.action != "status" and args.cached:
             parser.error("--cached only applies to kia charge status")

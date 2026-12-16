@@ -59,3 +59,19 @@ The responses also contain `WaitingTime`, `Temperature.RangeType`,
 individual lamp warning fields. The sample does not establish a complete
 mapping of these codes. In particular a zero connector fastening state
 without a lock state does not establish whether the cable is unplugged.
+
+## Vehicle profile capabilities
+
+Read-only inspection of `GET /spa/vehicles/{id}/profile` on the 2023 EU e-Soul
+(`ccuCCS2ProtocolSupport: 0`) established which remote controls are enabled:
+
+- **Supported**: cabin climate and front defrost (`remoteAirCtrlControlOption: 1`),
+  steering wheel heater (`heatingSteeringWheel: "1"`), rear window and side
+  mirror heaters (`heatingRearWindow: "1"`, `heatingSideMirror: "1"`), horn and
+  hazard lights (`hornLightAvailable: 1`, `lightOnlyAvailable: 1`,
+  `remoteLightControlOption: 1`), valet mode (`remoteValetActOption: 1`),
+  schedules (`scheduleLinkService: 1`), and navigation (`finalDestinationNoti: 1`).
+- **Unsupported**: remote seat heating/ventilation (`seatHeaterVent` all zero, no
+  `Cabin.Seat` block in status, and sending `seatHeaterVentCMD` returns `5031`
+  `ServiceTemporaryUnavailable`), remote window control (`windowControlOption: 0`),
+  and remote charge port door control (`chargePortDoorOption: 0`).

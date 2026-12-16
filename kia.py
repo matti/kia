@@ -149,7 +149,6 @@ def send(vm, car, request):
             set_temp=request["celsius"], duration=request["minutes"],
             defrost=request["defrost"], climate=True,
             heating=heating[request["wheel"], request["rear"]],
-            **{remote.SEATS[k]: remote.LEVELS[v] for k, v in request["seats"].items()},
         )
         return vm.start_climate(car.id, options)
     if request["command"] == "stop":
