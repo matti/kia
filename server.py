@@ -147,7 +147,15 @@ class Service:
             return {"code": 0, "data": data}
         if args.command == "auto":
             return self._handle_auto(args)
-        reply = kia.execute(args, io.StringIO(self.credentials), self.database)
+        reply = kia.execute(args, io.StringIO(self.credentials), self.database, auto_path=self.auto_path)
+        if (reply.get("code") == 0
+                and (args.command == "status" or (args.command == "charge" and args.action == "status"))
+                and not getattr(args, "cached", False)):
+            auto_info = (reply.get("data") or {}).get("auto")
+            if isinstance(auto_info, dict) and auto_info.get("action") in ("start", "stop"):
+                last_at = autocharge.load_store(self.auto_path)["state"].get("last_action_at")
+                if last_at is None or time.time() - last_at >= 60:
+                    self.next_auto = 0
         if (args.command == "charge" and args.action in ("start", "stop")
                 and not getattr(args, "dry_run", False) and reply.get("code") == 0):
             autocharge.record_manual(self.auto_path, args.action)

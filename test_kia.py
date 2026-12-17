@@ -14,7 +14,7 @@ from hyundai_kia_connect_api.const import ENGINE_TYPES, ORDER_STATUS
 
 import kia
 import client
-from dashboard import CAR, age, dashboard, gauge
+from dashboard import AMBER, CAR, age, dashboard, format_auto_plain, gauge
 
 VIN = "ABCDEFGH123456789"
 ENTRY = f"driver@example.org\n{VIN}\npassword with spaces\n\n"
@@ -262,6 +262,92 @@ class CliTest(unittest.TestCase):
         self.assertIn("255;101;121", gauge(5, 28))
         for percent in (0, 1, 25, 99, 100):
             self.assertEqual(gauge(percent, 28).count("▊"), 28)
+
+    def test_dashboard_auto_states_and_plain_display(self):
+        self.car.odometer = (52537.8, "km")
+        self.car.ev_battery_is_charging = True
+        self.car.ev_battery_is_plugged_in = True
+        self.car.ev_battery_percentage = 60
+        self.car.ev_driving_range = (230, "km")
+        self.car.last_updated_at = datetime(2026, 12, 16, 21, 5, tzinfo=UTC)
+        base = kia.snapshot(self.car, "status")
+        now = self.car.last_updated_at.timestamp() + 60
+
+        cases = [
+            {
+                "enabled": True, "state": "stopping", "action": "stop", "reason": "stopping",
+                "price_snt": 10.8, "target_percent": 30, "max_target_percent": 80,
+                "at_home": True, "paused_by_auto": False, "manual_override": None,
+                "need_max_snt": 6.0, "next_start": None,
+            },
+            {
+                "enabled": True, "state": "paused", "action": "noop", "reason": "waiting",
+                "price_snt": 10.8, "target_percent": 30, "max_target_percent": 80,
+                "at_home": True, "paused_by_auto": True, "manual_override": None,
+                "need_max_snt": 6.0, "next_start": {"at": "2026-12-17T02:00:00+02:00", "hhmm": "02:00", "price_snt": 4.5, "target_percent": 70},
+            },
+            {
+                "enabled": True, "state": "paused", "action": "noop", "reason": "waiting",
+                "price_snt": 10.8, "target_percent": 30, "max_target_percent": 80,
+                "at_home": True, "paused_by_auto": True, "manual_override": None,
+                "need_max_snt": 6.0, "next_start": None,
+            },
+            {
+                "enabled": True, "state": "charging", "action": "noop", "reason": "charging",
+                "price_snt": 2.1, "target_percent": 80, "max_target_percent": 80,
+                "at_home": True, "paused_by_auto": False, "manual_override": None,
+                "need_max_snt": 3.0, "next_start": None,
+            },
+            {
+                "enabled": True, "state": "manual_charging", "action": "noop", "reason": "manual",
+                "price_snt": 10.8, "target_percent": 30, "max_target_percent": 80,
+                "at_home": True, "paused_by_auto": False, "manual_override": "charging",
+                "need_max_snt": 6.0, "next_start": None,
+            },
+            {
+                "enabled": True, "state": "away", "action": "noop", "reason": "away from home",
+                "price_snt": 10.8, "target_percent": 30, "max_target_percent": 80,
+                "at_home": False, "paused_by_auto": False, "manual_override": None,
+                "need_max_snt": 6.0, "next_start": None,
+            },
+            {
+                "enabled": True, "state": "unplugged", "action": "noop", "reason": "cable unplugged",
+                "price_snt": 10.8, "target_percent": 30, "max_target_percent": 80,
+                "at_home": True, "paused_by_auto": False, "manual_override": None,
+                "need_max_snt": 6.0, "next_start": None,
+            },
+            {
+                "enabled": True, "state": "at_cap", "action": "noop", "reason": "at cap",
+                "price_snt": 10.8, "target_percent": 30, "max_target_percent": 80,
+                "at_home": True, "paused_by_auto": False, "manual_override": None,
+                "need_max_snt": None, "next_start": None,
+            },
+        ]
+        amber_rgb = ";".join(str(x) for x in bytes.fromhex(AMBER))
+        for auto in cases:
+            data = dict(base, charging=(auto["state"] in ("stopping", "charging", "manual_charging")), auto=auto)
+            for width in (36, 38, 48, 69, 70, 80, 120):
+                rendered = dashboard(data, width, now)
+                plain = re.sub(r"\033\[[0-9;]*m", "", rendered)
+                self.assertLess(max(map(len, plain.splitlines())), width)
+                self.assertIn("Auto ", plain)
+                if auto["state"] == "stopping" and width >= 70:
+                    self.assertIn(f"38;2;{amber_rgb}m●", rendered)
+
+        plain_text = format_auto_plain(cases[0], 60)
+        self.assertEqual(plain_text, "stopping (60% >= 30% at 10.80 snt/kWh, need <=6 snt)")
+
+        for cmd_args, payload in (
+            (["status", "--plain"], dict(base, auto=cases[0])),
+            (["charge"], {"updated": base["updated"], "battery_percent": 60, "plugged_in": True,
+                          "charging": False, "auto": cases[1]}),
+        ):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                client.display(kia.parse_args(cmd_args), payload)
+            out = buf.getvalue()
+            self.assertIn("Auto charge", out)
+            self.assertNotIn("{'enabled'", out)
 
     def test_real_library_legacy_ev_payloads(self):
         # Exercise the actual EU serializer, replacing its HTTP transport.

@@ -128,6 +128,135 @@ def detail_rows(data):
     return rows
 
 
+def _auto_hint(auto, *, compact=False):
+    ns = auto.get("next_start")
+    if isinstance(ns, dict) and ns.get("hhmm") and ns.get("price_snt") is not None:
+        if compact:
+            return f"next {ns['hhmm']} ({ns['price_snt']:.2f} snt)"
+        return f"next {ns['hhmm']} at {ns['price_snt']:.2f} snt"
+    need = auto.get("need_max_snt")
+    if need is not None:
+        return f"need <={need:g} snt"
+    return ""
+
+
+def format_auto_plain(auto, battery=None):
+    """Format an auto-charge evaluation dict as a single plain-text line."""
+    state = auto.get("state") or "unavailable"
+    target = auto.get("target_percent")
+    price = auto.get("price_snt")
+    price_txt = f" at {price:.2f} snt/kWh" if price is not None else ""
+    target_txt = f"target {target}%{price_txt}" if target is not None else price_txt.lstrip()
+    hint = _auto_hint(auto)
+
+    if state == "stopping":
+        parts = []
+        if battery is not None and target is not None:
+            parts.append(f"{battery}% >= {target}%{price_txt}")
+        elif target_txt:
+            parts.append(target_txt)
+        if hint:
+            parts.append(hint)
+        return f"stopping ({', '.join(parts)})" if parts else "stopping"
+    if state in ("starting", "charging"):
+        return f"{state} toward {target}%{price_txt}" if target is not None else state
+    if state == "manual_charging":
+        return f"manual override ({target_txt})" if target_txt else "manual override"
+    if state == "manual_stopped":
+        return f"manual stop ({target_txt})" if target_txt else "manual stop"
+    if state in ("paused", "waiting"):
+        parts = [p for p in (target_txt, hint) if p]
+        return f"{state} ({', '.join(parts)})" if parts else state
+    if state == "away":
+        return "away from home"
+    if state in ("unplugged", "cooldown"):
+        return f"{state} ({target_txt})" if target_txt else state
+    if state == "at_cap":
+        cap = auto.get("max_target_percent")
+        return f"at max target ({cap}%)" if cap is not None else "at max target"
+    return auto.get("reason") or "unavailable"
+
+
+def auto_line(auto, width, battery=None):
+    """Render a semantic auto-charge status row fitting within width visible chars."""
+    state = auto.get("state") or "unavailable"
+    if state in ("stopping", "starting"):
+        dot_char, color = "●", AMBER
+    elif state == "charging":
+        dot_char, color = "●", MINT
+    elif state in ("paused", "waiting", "manual_charging"):
+        dot_char, color = "●", CYAN
+    else:
+        dot_char, color = "○", MUTED
+
+    labels = {
+        "manual_charging": "manual override",
+        "manual_stopped": "manual stop",
+        "away": "away from home",
+        "at_cap": "at max target",
+    }
+    label = labels.get(state, state)
+    target = auto.get("target_percent")
+    price = auto.get("price_snt")
+    wide = width >= 60
+
+    detail = ""
+    if wide:
+        price_txt = f" at {price:.2f} snt" if price is not None else ""
+        target_txt = f"target {target}%{price_txt}" if target is not None else price_txt.lstrip()
+        hint = _auto_hint(auto, compact=True)
+        if state == "stopping":
+            parts = []
+            if battery is not None and target is not None:
+                parts.append(f"{battery}% >= {target}%{price_txt}")
+            elif target_txt:
+                parts.append(target_txt)
+            if hint:
+                parts.append(hint)
+            detail = " · ".join(parts)
+        elif state in ("starting", "charging"):
+            detail = f"toward {target}%{price_txt}" if target is not None else ""
+        elif state in ("paused", "waiting"):
+            detail = " · ".join(p for p in (target_txt, hint) if p)
+        elif state in ("manual_charging", "manual_stopped", "unplugged", "cooldown"):
+            detail = target_txt
+        elif state == "at_cap" and auto.get("max_target_percent") is not None:
+            detail = f"max {auto['max_target_percent']}%"
+        elif state == "unavailable":
+            detail = auto.get("reason") or ""
+    else:
+        ns = auto.get("next_start")
+        short_target = f"{target}% @ {price:.1f} snt" if target is not None and price is not None else ""
+        if state == "stopping":
+            detail = short_target
+        elif state in ("paused", "waiting"):
+            if isinstance(ns, dict) and ns.get("hhmm"):
+                detail = f"next {ns['hhmm']}"
+            elif auto.get("need_max_snt") is not None:
+                detail = f"need <={auto['need_max_snt']:g} snt"
+            else:
+                detail = short_target
+        elif state in ("starting", "charging", "manual_charging"):
+            detail = short_target
+        elif state == "at_cap" and auto.get("max_target_percent") is not None:
+            detail = f"max {auto['max_target_percent']}%"
+
+    head_plain = f"{dot_char} Auto {label}"
+    if len(head_plain) > width:
+        label = label[:max(1, width - len(f"{dot_char} Auto ") - 1)].rstrip() + "…"
+        detail = ""
+    elif detail:
+        avail = width - len(head_plain) - 3
+        if avail >= 4:
+            if len(detail) > avail:
+                detail = detail[:avail - 1].rstrip(" ·,(") + "…"
+        else:
+            detail = ""
+
+    head = f"{ink(dot_char, color)} Auto {ink(label, color, bold=(dot_char == '●'))}"
+    return head + ink(" · " + detail, MUTED) if detail else head
+
+
 def dashboard(data, columns, now=None, cached=False):
     wide = columns >= 70
     width = 66 if wide else min(columns - 4, 42)
@@ -161,6 +290,8 @@ def dashboard(data, columns, now=None, cached=False):
     if wide:
         stats = [car + "  " + row for car, row in zip(car_art(), ["", *stats], strict=True)]
 
+    auto = data.get("auto")
+    auto_active = isinstance(auto, dict) and bool(auto.get("enabled"))
     signals = []
     for key, name, yes, no, color in (
         ("charging", "Charging", "on", "off", MINT),
@@ -169,9 +300,10 @@ def dashboard(data, columns, now=None, cached=False):
         ("defrost_on", "Defrost", "on", "off", AMBER),
     ):
         value = data[key]
+        sig_color = AMBER if (key == "charging" and value and auto_active and auto.get("state") == "stopping") else color
         state = "?" if value is None else yes if value else no
-        dot = ink("●", color) if value else ink("○", MUTED)
-        text = f"{dot} {name} " + ink(state, color if value else MUTED, bold=bool(value))
+        dot = ink("●", sig_color) if value else ink("○", MUTED)
+        text = f"{dot} {name} " + ink(state, sig_color if value else MUTED, bold=bool(value))
         signals.append((text, len(name) + 3 + len(state)))
     if wide:
         gap, extra = divmod(width - sum(n for _, n in signals), 3)
@@ -180,6 +312,8 @@ def dashboard(data, columns, now=None, cached=False):
     else:
         footer = [left + " " * (width // 2 + 1 - n) + right
                   for (left, n), (right, _) in zip(signals[::2], signals[1::2])]
+    if auto_active:
+        footer.append(auto_line(auto, width, data.get("battery_percent")))
     rows = [*header, line, *stats, line, *footer, line]
     details = detail_rows(data)
     step = 2 if wide else 1

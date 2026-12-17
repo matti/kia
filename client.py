@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from commands import parse_args, plan
-from dashboard import dashboard
+from dashboard import dashboard, format_auto_plain
 
 
 def report(data):
@@ -33,6 +33,10 @@ def report(data):
     units = {"power_kw": " kW", "target_celsius": " °C"}
     rows = []
     for key, value in data.items():
+        if key == "auto" and isinstance(value, dict):
+            if value.get("enabled"):
+                rows.append(("Auto charge", format_auto_plain(value, data.get("battery_percent"))))
+            continue
         label = labels.get(key, key.replace("_", " ").capitalize())
         if value is None:
             text = "unknown"
@@ -80,6 +84,8 @@ def display(args, data):
             else:
                 text = f"{value}{unit}"
             print(f"{label:14}{text}")
+        if isinstance(data.get("auto"), dict) and data["auto"].get("enabled"):
+            print(f"{'Auto charge':14}{format_auto_plain(data['auto'], data.get('battery_percent'))}")
         from dashboard import detail_rows
         for label, text in detail_rows(data):
             print(f"{label:14}{text}")
@@ -132,6 +138,8 @@ def display(args, data):
             rows.append(("Decision", data["decision"]))
         if data.get("manual_override"):
             rows.append(("Override", f"manual {data['manual_override']}"))
+        if data.get("last_action") and not data.get("action"):
+            rows.append(("Last action", data["last_action"]))
         if data.get("result"):
             rows.append(("Result", data["result"]))
         for label, text in rows:

@@ -172,7 +172,7 @@ def confirm(vm, car, action_id):
     return "unconfirmed"
 
 
-def execute(args, stream, database=None):
+def execute(args, stream, database=None, auto_path=None):
     """Validate the selected vehicle, execute once, return a structured result."""
     controlling = False
     try:
@@ -224,7 +224,16 @@ def execute(args, stream, database=None):
         if (args.command in ("km", "status")
                 or (args.command == "charge" and args.action == "status")
                 or (args.command == "schedule" and not args.action)):
-            return {"code": 0, "data": fetch_state(vm, car, args.command, cached=getattr(args, "cached", False))}
+            data = fetch_state(vm, car, args.command, cached=getattr(args, "cached", False))
+            if auto_path is not None and (
+                args.command == "status"
+                or (args.command == "charge" and args.action == "status")
+            ):
+                import autocharge
+                auto = autocharge.evaluate_car(car, auto_path, status_data=data)
+                if auto is not None:
+                    data["auto"] = auto
+            return {"code": 0, "data": data}
         request = plan(args)
         if args.command == "schedule" and vm.pin:
             # The combined Kia endpoint also writes the unchanged schedule slots.

@@ -140,6 +140,46 @@ function stamp(){
   $("age").textContent="Updated "+timeText(car.updated);
 }
 setInterval(stamp,30000);
+function autoHint(a){
+  if(a.next_start?.hhmm) return "next "+a.next_start.hhmm;
+  if(a.need_max_snt!=null) return "need <="+a.need_max_snt+" snt";
+  return "";
+}
+function autoChargeState(s){
+  const a=s.auto;
+  if(!a?.enabled || a.state==="away" || a.state==="unplugged" || a.state==="unavailable")
+    return state(s.charging,"Charging","Not charging");
+  if(a.state==="stopping") return "Charging · auto stopping";
+  if(a.state==="starting") return "Auto starting";
+  if(a.state==="charging") return a.target_percent!=null?"Auto charging to "+a.target_percent+"%":"Auto charging";
+  if(a.state==="manual_charging") return "Charging · manual override";
+  if(a.state==="manual_stopped") return "Stopped · manual override";
+  if(a.state==="paused" || a.state==="waiting"){
+    const h=autoHint(a), prefix=a.state==="paused"?"Paused by auto":"Waiting";
+    return h?prefix+" · "+h:prefix;
+  }
+  if(a.state==="at_cap") return a.max_target_percent!=null?"At auto cap ("+a.max_target_percent+"%)":"At auto cap";
+  if(a.state==="cooldown") return "Auto cooldown";
+  return state(s.charging,"Charging","Not charging");
+}
+function autoDetailText(a){
+  const price=a.price_snt!=null?" at "+a.price_snt.toFixed(2)+" snt":"";
+  const tgt=a.target_percent!=null?"target "+a.target_percent+"%"+price:price.trim();
+  const h=autoHint(a);
+  if(a.state==="stopping") return "Stopping ("+(tgt||"high price")+(h?", "+h:"")+")";
+  if(a.state==="starting" || a.state==="charging") return (a.state==="starting"?"Starting":"Charging")+" toward "+a.target_percent+"%"+price;
+  if(a.state==="manual_charging") return "Manual override"+(tgt?" ("+tgt+")":"");
+  if(a.state==="manual_stopped") return "Manual stop"+(tgt?" ("+tgt+")":"");
+  if(a.state==="paused" || a.state==="waiting"){
+    const parts=[tgt,h].filter(Boolean).join(" · ");
+    return (a.state==="paused"?"Paused":"Waiting")+(parts?" ("+parts+")":"");
+  }
+  if(a.state==="away") return "Away from home";
+  if(a.state==="unplugged") return "Unplugged"+(tgt?" ("+tgt+")":"");
+  if(a.state==="at_cap") return "At max target ("+a.max_target_percent+"%)";
+  if(a.state==="cooldown") return "Cooldown"+(tgt?" ("+tgt+")":"");
+  return a.reason||"Unavailable";
+}
 function showStatus(s){
   car=s;
   stamp();
@@ -148,7 +188,7 @@ function showStatus(s){
   $("level").textContent=value(s.battery_percent,"%");
   $("range").textContent=s.range_km==null?"?":Math.round(s.range_km);
   all("meter").forEach(m=>{m.value=s.battery_percent??0;});
-  $("charge-state").textContent=state(s.charging,"Charging","Not charging");
+  $("charge-state").textContent=autoChargeState(s);
   $("doors").textContent=state(s.is_locked,"Locked","Unlocked");
   icon($("doors"),s.is_locked===false?"unlock":"lock");
   const open=key=>["front_left","front_right","back_left","back_right"].map(side=>s[side+"_"+key+"_is_open"]);
@@ -163,8 +203,10 @@ function showStatus(s){
     ["Blower",state(s.blower_on)],["12 V battery",value(s.car_battery_percentage,"%")],
     ["Doors",count("door")],["Windows",count("window")],["Hood",state(s.hood_is_open,"Open","Closed")],
     ["Trunk",state(s.trunk_is_open,"Open","Closed")]]);
-  list($("plug"),[["Cable",state(s.plugged_in,"Connected","Disconnected")],
-    ["Charging",state(s.charging)],["Estimated range",value(s.range_km," km")]]);
+  const plugRows=[["Cable",state(s.plugged_in,"Connected","Disconnected")],["Charging",state(s.charging)]];
+  if(s.auto?.enabled) plugRows.push(["Auto charge",autoDetailText(s.auto)]);
+  plugRows.push(["Estimated range",value(s.range_km," km")]);
+  list($("plug"),plugRows);
   for(const id of ["ac","dc"]){
     const n=s["ev_charge_limits_"+id];
     options($(id),[["","Select"],...[50,60,70,80,90,100].map(v=>[v,v+"%"])],n??"");

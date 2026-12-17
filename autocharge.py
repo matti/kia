@@ -227,12 +227,11 @@ def _best_cached_coords(car):
     return best["latitude"], best["longitude"]
 
 
-def observe_cached(vm, car):
-    """Read cached vehicle state and coordinates without waking the car."""
-    vm.update_vehicle_with_cached_state(car.id)
+def snapshot_obs(car, overrides=None):
+    """Build an observation dict from car fields and optional status overrides."""
     lat, lon = _best_cached_coords(car)
     updated = car.last_updated_at
-    return {
+    obs = {
         "battery_percent": car.ev_battery_percentage,
         "charging": car.ev_battery_is_charging,
         "plugged_in": car.ev_battery_is_plugged_in,
@@ -242,6 +241,128 @@ def observe_cached(vm, car):
         "updated": updated.astimezone(HELSINKI).isoformat() if updated else None,
         "lat": lat,
         "lon": lon,
+    }
+    if overrides:
+        for key in ("battery_percent", "charging", "plugged_in", "updated"):
+            if overrides.get(key) is not None:
+                obs[key] = overrides[key]
+    return obs
+
+
+def observe_cached(vm, car):
+    """Read cached vehicle state and coordinates without waking the car."""
+    vm.update_vehicle_with_cached_state(car.id)
+    return snapshot_obs(car)
+
+
+def max_price_to_start(brackets, battery, hysteresis=HYSTERESIS):
+    """Return highest bracket max_snt that would start charging, or None if at/above cap."""
+    if battery is None:
+        return None
+    need = battery + hysteresis
+    qualifying = [b["max_snt"] for b in brackets if b["target_percent"] >= need]
+    return max(qualifying) if qualifying else None
+
+
+def upcoming_slots(now=None):
+    """Fetch upcoming 15-minute spot slots, returning None when offline."""
+    current = now or datetime.now(HELSINKI)
+    try:
+        return spot.fetch_prices(current)
+    except CliError:
+        return None
+
+
+def next_charge_slot(brackets, battery, hysteresis, slots, now):
+    """Return the earliest future spot slot whose target meets battery + hysteresis."""
+    if battery is None or not slots:
+        return None
+    need = battery + hysteresis
+    for slot in slots:
+        if slot["start"] <= now:
+            continue
+        target = target_for_price(brackets, slot["price"])
+        if target >= need:
+            fmt = "%a %H:%M" if (slot["start"] - now).total_seconds() >= 86400 else "%H:%M"
+            return {
+                "at": slot["start"].isoformat(),
+                "hhmm": slot["start"].strftime(fmt),
+                "price_snt": round(slot["price"], 2),
+                "target_percent": target,
+            }
+    return None
+
+
+def classify_state(config, state, obs, action, reason, price_snt, at_home, need_max_snt):
+    """Classify the current auto-charge status into a semantic state code."""
+    if action == "stop":
+        return "stopping"
+    if action == "start":
+        return "starting"
+    if price_snt is None:
+        return "unavailable"
+    if at_home is False:
+        return "away"
+    if config.get("home") and at_home is None:
+        return "unavailable"
+    if obs.get("battery_percent") is None or obs.get("charging") is None:
+        return "unavailable"
+    if obs["charging"] is True:
+        return "manual_charging" if state.get("manual_override") == "charging" else "charging"
+    if state.get("manual_override") == "stopped":
+        return "manual_stopped"
+    if obs.get("plugged_in") is False:
+        return "unplugged"
+    if reason == "cooldown active":
+        return "cooldown"
+    if reason == "waiting for cable or vehicle update":
+        return "waiting"
+    if need_max_snt is None:
+        return "at_cap"
+    if state.get("paused_by_auto"):
+        return "paused"
+    return "waiting"
+
+
+def evaluate_car(car, path=STATE_PATH, status_data=None, now=None):
+    """Read-only auto-charge evaluation for status output; never mutates state or sends controls."""
+    store = load_store(path)
+    cfg, st = store["config"], store["state"]
+    if not cfg["enabled"]:
+        return None
+    current = now or datetime.now(HELSINKI)
+    price_snt = current_spot_price(current)
+    obs = snapshot_obs(car, status_data)
+    action, reason, new_state = decide(cfg, st, obs, price_snt, current.timestamp())
+
+    home = cfg.get("home")
+    at_home = None
+    if home and obs["lat"] is not None and obs["lon"] is not None:
+        at_home = distance_m(home["lat"], home["lon"], obs["lat"], obs["lon"]) <= home["radius_m"]
+
+    hyst = cfg.get("hysteresis", HYSTERESIS)
+    need_max_snt = max_price_to_start(cfg["brackets"], obs.get("battery_percent"), hyst)
+    state_code = classify_state(cfg, new_state, obs, action, reason, price_snt, at_home, need_max_snt)
+
+    next_start = None
+    if need_max_snt is not None and state_code in ("paused", "waiting", "stopping", "unplugged"):
+        slots = upcoming_slots(current)
+        if slots:
+            next_start = next_charge_slot(cfg["brackets"], obs.get("battery_percent"), hyst, slots, current)
+
+    return {
+        "enabled": True,
+        "state": state_code,
+        "action": action,
+        "reason": reason,
+        "price_snt": price_snt,
+        "target_percent": new_state.get("last_target"),
+        "max_target_percent": max((b["target_percent"] for b in cfg["brackets"]), default=0),
+        "at_home": at_home,
+        "paused_by_auto": bool(new_state.get("paused_by_auto")),
+        "manual_override": new_state.get("manual_override"),
+        "need_max_snt": need_max_snt,
+        "next_start": next_start,
     }
 
 

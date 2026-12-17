@@ -96,7 +96,10 @@ disables). Default price brackets cap charging at 80% (`<=3 snt: 80%`, `<=6 snt:
 `<=10 snt: 50%`, `<=15 snt: 30%`; higher prices stop charging). Customize thresholds
 with `kia auto brackets 3:80 6:70 10:50 15:30` and preview the current decision with
 `kia auto check --dry-run`. Explicit `kia charge start` or `kia charge stop` sets a
-manual override until the session ends or the car leaves home.
+manual override until the session ends or the car leaves home. When enabled,
+`kia status` and `kia charge` show the live auto-charging decision and next qualifying
+price slot, and live status checks wake `kiad`'s auto-charge loop immediately when an
+action is needed.
 
 Schedules require a PIN. `kia schedule` requests live settings by default;
 use `kia schedule --cached` to read the cache instead. Times use the vehicle clock. Charging windows are

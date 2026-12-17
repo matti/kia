@@ -4,7 +4,7 @@ import io
 import json
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -217,6 +217,125 @@ class AutoChargeTest(unittest.TestCase):
 
             off_reply = svc.request({"version": 1, "argv": ["auto", "off"]})
             self.assertFalse(off_reply["data"]["enabled"])
+
+    def test_max_price_next_slot_and_classify_state(self):
+        brackets = autocharge.DEFAULT_BRACKETS
+        self.assertEqual(autocharge.max_price_to_start(brackets, 60), 6.0)
+        self.assertEqual(autocharge.max_price_to_start(brackets, 78), 3.0)
+        self.assertIsNone(autocharge.max_price_to_start(brackets, 79))
+        self.assertIsNone(autocharge.max_price_to_start(brackets, None))
+
+        now = datetime(2026, 12, 16, 23, 0, tzinfo=HELSINKI)
+        slots = [
+            {"start": now - timedelta(minutes=15), "end": now, "price": 1.0},
+            {"start": now + timedelta(minutes=60), "end": now + timedelta(minutes=75), "price": 12.0},
+            {"start": now + timedelta(minutes=180), "end": now + timedelta(minutes=195), "price": 4.5},
+        ]
+        ns = autocharge.next_charge_slot(brackets, 60, 2, slots, now)
+        self.assertEqual(ns["hhmm"], "02:00")
+        self.assertEqual(ns["price_snt"], 4.5)
+        self.assertEqual(ns["target_percent"], 70)
+
+        far_slots = [
+            {"start": now + timedelta(hours=26), "end": now + timedelta(hours=26, minutes=15), "price": 2.0},
+        ]
+        far_ns = autocharge.next_charge_slot(brackets, 60, 2, far_slots, now)
+        self.assertEqual(far_ns["hhmm"], (now + timedelta(hours=26)).strftime("%a %H:%M"))
+        self.assertIsNone(autocharge.next_charge_slot(brackets, 60, 2, slots[:2], now))
+
+        cfg = self.base_config()
+        st = self.base_state()
+        obs = self.obs()
+        self.assertEqual(autocharge.classify_state(cfg, st, obs, "stop", "stopping", 10.8, True, 6.0), "stopping")
+        self.assertEqual(autocharge.classify_state(cfg, st, obs, "start", "starting", 2.0, True, 6.0), "starting")
+        self.assertEqual(autocharge.classify_state(cfg, st, obs, "noop", "spot price unavailable", None, True, 6.0), "unavailable")
+        self.assertEqual(autocharge.classify_state(cfg, st, obs, "noop", "away from home", 2.0, False, 6.0), "away")
+        self.assertEqual(autocharge.classify_state(cfg, st, obs, "noop", "location unknown", 2.0, None, 6.0), "unavailable")
+        self.assertEqual(autocharge.classify_state(cfg, st, self.obs(charging=None), "noop", "charging state unknown", 2.0, True, 6.0), "unavailable")
+        self.assertEqual(autocharge.classify_state(cfg, st, self.obs(charging=True), "noop", "charging", 2.0, True, 6.0), "charging")
+        self.assertEqual(autocharge.classify_state(cfg, self.base_state(manual_override="charging"), self.obs(charging=True), "noop", "manual", 10.0, True, 6.0), "manual_charging")
+        self.assertEqual(autocharge.classify_state(cfg, self.base_state(manual_override="stopped"), obs, "noop", "manual", 2.0, True, 6.0), "manual_stopped")
+        self.assertEqual(autocharge.classify_state(cfg, st, self.obs(plugged_in=False), "noop", "unplugged", 2.0, True, 6.0), "unplugged")
+        self.assertEqual(autocharge.classify_state(cfg, st, obs, "noop", "cooldown active", 2.0, True, 6.0), "cooldown")
+        self.assertEqual(autocharge.classify_state(cfg, st, obs, "noop", "waiting for cable or vehicle update", 2.0, True, 6.0), "waiting")
+        self.assertEqual(autocharge.classify_state(cfg, st, self.obs(battery_percent=80), "noop", "waiting", 2.0, True, None), "at_cap")
+        self.assertEqual(autocharge.classify_state(cfg, self.base_state(paused_by_auto=True), obs, "noop", "waiting", 10.8, True, 6.0), "paused")
+        self.assertEqual(autocharge.classify_state(cfg, st, obs, "noop", "waiting", 10.8, True, 6.0), "waiting")
+
+    def test_evaluate_car_privacy_overrides_and_offline(self):
+        car = Vehicle(id="one", VIN=VIN, engine_type=ENGINE_TYPES.EV, ccu_ccs2_protocol_support=0)
+        car.ev_battery_percentage = 40
+        car.ev_battery_is_charging = False
+        car.ev_battery_is_plugged_in = True
+        car.last_updated_at = datetime(2026, 12, 16, 23, 0, tzinfo=HELSINKI)
+        car.data = {"Location": {"Date": "20261216210000", "GeoCoord": {"Latitude": 60.1701, "Longitude": 24.9401}}}
+
+        store = autocharge.default_store()
+        autocharge.save_store(self.path, store)
+        self.assertIsNone(autocharge.evaluate_car(car, self.path))
+
+        store["config"]["enabled"] = True
+        store["config"]["home"] = dict(HOME)
+        store["state"]["paused_by_auto"] = True
+        autocharge.save_store(self.path, store)
+
+        now = datetime(2026, 12, 16, 23, 5, tzinfo=HELSINKI)
+        slots = [{"start": now + timedelta(hours=2), "end": now + timedelta(hours=2, minutes=15), "price": 5.0}]
+        with patch("autocharge.current_spot_price", return_value=10.8), \
+                patch("autocharge.upcoming_slots", return_value=slots):
+            info = autocharge.evaluate_car(
+                car, self.path,
+                status_data={"battery_percent": 60, "charging": True, "plugged_in": True,
+                             "updated": "2026-12-16T23:05:00+02:00"},
+                now=now,
+            )
+        self.assertEqual(info["state"], "stopping")
+        self.assertEqual(info["action"], "stop")
+        self.assertEqual(info["need_max_snt"], 6.0)
+        self.assertEqual(info["next_start"]["hhmm"], "01:05")
+        dumped = json.dumps(info)
+        self.assertNotIn("60.17", dumped)
+        self.assertNotIn("24.94", dumped)
+
+        with patch("autocharge.current_spot_price", return_value=None), \
+                patch("autocharge.spot.fetch_prices", side_effect=CliError("offline")):
+            offline = autocharge.evaluate_car(car, self.path, now=now)
+        self.assertEqual(offline["state"], "unavailable")
+        self.assertIsNone(offline["next_start"])
+
+    def test_server_status_attaches_auto_and_wakes_poll(self):
+        store = autocharge.default_store()
+        store["config"]["enabled"] = True
+        store["config"]["home"] = dict(HOME)
+        autocharge.save_store(self.path, store)
+
+        car = Vehicle(id="one", VIN=VIN, engine_type=ENGINE_TYPES.EV, ccu_ccs2_protocol_support=0)
+        car.ev_battery_percentage = 60
+        car.ev_battery_is_charging = True
+        car.ev_battery_is_plugged_in = True
+        car.last_updated_at = datetime(2026, 12, 16, 23, 5, tzinfo=HELSINKI)
+        car.data = {"Location": {"Date": "20261216210000", "GeoCoord": {"Latitude": 60.1701, "Longitude": 24.9401}}}
+        vm = Mock(pin="", vehicles={"one": car})
+
+        svc = server.Service(CREDS, auto_path=self.path)
+        svc.next_auto = 999999
+        with patch("kia.connect", return_value=(vm, car)), \
+                patch("autocharge.current_spot_price", return_value=10.8), \
+                patch("autocharge.upcoming_slots", return_value=None):
+            live_reply = svc.request({"version": 1, "argv": ["status"]})
+            self.assertEqual(live_reply["data"]["auto"]["state"], "stopping")
+            self.assertEqual(svc.next_auto, 0)
+
+            svc.next_auto = 999999
+            cached_reply = svc.request({"version": 1, "argv": ["status", "--cached"]})
+            self.assertEqual(cached_reply["data"]["auto"]["state"], "stopping")
+            self.assertEqual(svc.next_auto, 999999)
+
+            store["state"]["last_action_at"] = 1_000_000.0
+            autocharge.save_store(self.path, store)
+            with patch("server.time.time", return_value=1_000_030.0):
+                svc.request({"version": 1, "argv": ["status"]})
+            self.assertEqual(svc.next_auto, 999999)
 
 
 if __name__ == "__main__":
