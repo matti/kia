@@ -257,6 +257,54 @@ def auto_line(auto, width, battery=None):
     return head + ink(" · " + detail, MUTED) if detail else head
 
 
+def format_duration(minutes):
+    """Format positive minute count as '45m' or '1h 10m'."""
+    if minutes is None or isinstance(minutes, bool) or minutes <= 0:
+        return None
+    hours, mins = divmod(int(minutes), 60)
+    if hours and mins:
+        return f"{hours}h {mins:02d}m"
+    return f"{hours}h" if hours else f"{mins}m"
+
+
+def format_power(kw, source=None, *, verbose=False):
+    """Format charging power in kW with '~' for estimated sources."""
+    if kw is None:
+        return None
+    prefix = "" if source == "car" else "~"
+    base = f"{prefix}{kw:.1f} kW"
+    if verbose and source in ("rate", "eta"):
+        return f"{base} (from {'rate' if source == 'rate' else 'ETA'})"
+    return base
+
+
+def charge_meta_line(data, panel, stopping=False):
+    """Render the charging power and remaining time line below the battery gauge."""
+    if data.get("charging") is not True:
+        return ""
+    power_kw = data.get("power_kw")
+    remain = data.get("charge_remain_min")
+    dur = format_duration(remain)
+    if power_kw is None and dur is None:
+        return ""
+    left_plain = format_power(power_kw, data.get("power_source")) or "Charging"
+    target = data.get("charge_target_percent")
+    right_plain = ""
+    if dur:
+        right_plain = f"{dur} to {target}%" if target is not None else dur
+        if len(left_plain) + 1 + len(right_plain) > panel:
+            right_plain = dur
+        if len(left_plain) + 1 + len(right_plain) > panel:
+            right_plain = ""
+    if len(left_plain) > panel:
+        left_plain = left_plain[:max(1, panel - 1)] + "…"
+    left_styled = ink(left_plain, AMBER if stopping else MINT, bold=True)
+    if not right_plain:
+        return left_styled
+    pad = " " * (panel - len(left_plain) - len(right_plain))
+    return left_styled + pad + ink(right_plain, MUTED)
+
+
 def dashboard(data, columns, now=None, cached=False):
     wide = columns >= 70
     width = 66 if wide else min(columns - 4, 42)
@@ -278,20 +326,21 @@ def dashboard(data, columns, now=None, cached=False):
     odometer = "?" if km is None else f"{km:,.1f} km".replace(",", " ")
     target = data.get("target_celsius")
     climate = "?" if target is None else f"{target:g} °C"
+    auto = data.get("auto")
+    auto_active = isinstance(auto, dict) and bool(auto.get("enabled"))
+    stopping = auto_active and auto.get("state") == "stopping" and bool(data.get("charging"))
     tone = battery_color(percent)
     stats = [
         ink("BATTERY" + "RANGE".rjust(panel - 7), MUTED),
         ink(battery, tone, bold=True) + ink(remaining.rjust(panel - len(battery)), CYAN, bold=True),
         gauge(percent, panel),
-        "",
+        charge_meta_line(data, panel, stopping=stopping),
         ink("Odometer", MUTED) + ink(odometer.rjust(panel - 8), bold=True),
         ink("Cabin target", MUTED) + ink(climate.rjust(panel - 12), AMBER, bold=True),
     ]
     if wide:
         stats = [car + "  " + row for car, row in zip(car_art(), ["", *stats], strict=True)]
 
-    auto = data.get("auto")
-    auto_active = isinstance(auto, dict) and bool(auto.get("enabled"))
     signals = []
     for key, name, yes, no, color in (
         ("charging", "Charging", "on", "off", MINT),
@@ -300,7 +349,7 @@ def dashboard(data, columns, now=None, cached=False):
         ("defrost_on", "Defrost", "on", "off", AMBER),
     ):
         value = data[key]
-        sig_color = AMBER if (key == "charging" and value and auto_active and auto.get("state") == "stopping") else color
+        sig_color = AMBER if (key == "charging" and value and stopping) else color
         state = "?" if value is None else yes if value else no
         dot = ink("●", sig_color) if value else ink("○", MUTED)
         text = f"{dot} {name} " + ink(state, sig_color if value else MUTED, bold=bool(value))

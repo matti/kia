@@ -349,6 +349,58 @@ class CliTest(unittest.TestCase):
             self.assertIn("Auto charge", out)
             self.assertNotIn("{'enabled'", out)
 
+    def test_dashboard_and_cli_charging_power_and_eta(self):
+        self.car.odometer = (52552.5, "km")
+        self.car.ev_battery_is_charging = True
+        self.car.ev_battery_is_plugged_in = True
+        self.car.ev_battery_percentage = 67
+        self.car.ev_driving_range = (255, "km")
+        self.car.last_updated_at = datetime(2026, 12, 17, 9, 28, tzinfo=UTC)
+        base = kia.snapshot(self.car, "status")
+        now = self.car.last_updated_at.timestamp() + 60
+
+        variants = [
+            dict(base, power_kw=8.5, power_source="rate", charge_remain_min=70, charge_target_percent=80),
+            dict(base, power_kw=7.3, power_source="eta", charge_remain_min=95, charge_target_percent=80),
+            dict(base, power_kw=11.0, power_source="car", charge_remain_min=45, charge_target_percent=80),
+            dict(base, power_kw=7.3, power_source="eta", charge_remain_min=95, charge_target_percent=80,
+                 auto={"enabled": True, "state": "stopping", "action": "stop", "price_snt": 10.8,
+                       "target_percent": 30, "max_target_percent": 80, "need_max_snt": 6.0, "next_start": None}),
+        ]
+        for payload in variants:
+            expected_pwr = f"{payload['power_kw']:.1f} kW"
+            if payload["power_source"] != "car":
+                expected_pwr = "~" + expected_pwr
+            for width in (36, 38, 48, 69, 70, 80, 120):
+                rendered = dashboard(payload, width, now)
+                plain = re.sub(r"\033\[[0-9;]*m", "", rendered)
+                self.assertLess(max(map(len, plain.splitlines())), width)
+                self.assertIn(expected_pwr, plain)
+                if payload["charge_remain_min"] == 70:
+                    self.assertIn("1h 10m to 80%", plain)
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            client.display(kia.parse_args(["status", "--plain"]), variants[0])
+        plain_status = buf.getvalue()
+        self.assertIn("~8.5 kW (from rate)", plain_status)
+        self.assertIn("1h 10m to 80%", plain_status)
+
+        charge_buf = io.StringIO()
+        charge_payload = {
+            "updated": base["updated"], "battery_percent": 67, "plugged_in": True,
+            "charging": True, "ac_limit_percent": 80, "dc_limit_percent": 80,
+            "scheduled": False, "power_kw": 7.3, "power_source": "eta",
+            "charge_remain_min": 95, "charge_target_percent": 80,
+        }
+        with redirect_stdout(charge_buf):
+            client.display(kia.parse_args(["charge"]), charge_payload)
+        charge_out = charge_buf.getvalue()
+        self.assertIn("~7.3 kW (from ETA)", charge_out)
+        self.assertIn("Time remaining  1h 35m to 80%", charge_out)
+        self.assertNotIn("Power source", charge_out)
+        self.assertNotIn("Charge target percent", charge_out)
+
     def test_real_library_legacy_ev_payloads(self):
         # Exercise the actual EU serializer, replacing its HTTP transport.
         vm = VehicleManager(region=1, brand=1, username="test", password="test",

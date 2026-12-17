@@ -410,7 +410,7 @@ def status_summary(path=STATE_PATH, now=None):
     }
 
 
-def run_cycle(stream, path=STATE_PATH, *, dry_run=False, force_eval=False, now=None):
+def run_cycle(stream, path=STATE_PATH, *, dry_run=False, force_eval=False, now=None, rate_path=None):
     """Evaluate brackets against spot price and cached car state, acting if enabled."""
     current = now or datetime.now(HELSINKI)
     now_ts = current.timestamp()
@@ -422,6 +422,9 @@ def run_cycle(stream, path=STATE_PATH, *, dry_run=False, force_eval=False, now=N
     price_snt = current_spot_price(current)
     vm, car = kia.connect(stream)
     obs = observe_cached(vm, car)
+    if not dry_run and rate_path is not None:
+        import chargerate
+        chargerate.record_sample(rate_path, obs)
     action, reason, new_state = decide(cfg, st, obs, price_snt, now_ts, evaluate_disabled=force_eval)
 
     home = cfg.get("home")

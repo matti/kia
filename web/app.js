@@ -140,6 +140,18 @@ function stamp(){
   $("age").textContent="Updated "+timeText(car.updated);
 }
 setInterval(stamp,30000);
+function fmtDuration(min){
+  if(min==null || min<=0) return "";
+  const h=Math.floor(min/60), m=min%60;
+  if(h && m) return h+"h "+String(m).padStart(2,"0")+"m";
+  return h?h+"h":m+"m";
+}
+function fmtPower(kw,src,verbose=false){
+  if(kw==null) return "";
+  const base=(src==="car"?"":"~")+Number(kw).toFixed(1)+" kW";
+  if(verbose && (src==="rate" || src==="eta")) return base+" (from "+(src==="rate"?"rate":"ETA")+")";
+  return base;
+}
 function autoHint(a){
   if(a.next_start?.hhmm) return "next "+a.next_start.hhmm;
   if(a.need_max_snt!=null) return "need <="+a.need_max_snt+" snt";
@@ -147,20 +159,26 @@ function autoHint(a){
 }
 function autoChargeState(s){
   const a=s.auto;
+  let base;
   if(!a?.enabled || a.state==="away" || a.state==="unplugged" || a.state==="unavailable")
-    return state(s.charging,"Charging","Not charging");
-  if(a.state==="stopping") return "Charging · auto stopping";
-  if(a.state==="starting") return "Auto starting";
-  if(a.state==="charging") return a.target_percent!=null?"Auto charging to "+a.target_percent+"%":"Auto charging";
-  if(a.state==="manual_charging") return "Charging · manual override";
-  if(a.state==="manual_stopped") return "Stopped · manual override";
-  if(a.state==="paused" || a.state==="waiting"){
+    base=state(s.charging,"Charging","Not charging");
+  else if(a.state==="stopping") base="Charging · auto stopping";
+  else if(a.state==="starting") base="Auto starting";
+  else if(a.state==="charging") base=a.target_percent!=null?"Auto charging to "+a.target_percent+"%":"Auto charging";
+  else if(a.state==="manual_charging") base="Charging · manual override";
+  else if(a.state==="manual_stopped") base="Stopped · manual override";
+  else if(a.state==="paused" || a.state==="waiting"){
     const h=autoHint(a), prefix=a.state==="paused"?"Paused by auto":"Waiting";
-    return h?prefix+" · "+h:prefix;
+    base=h?prefix+" · "+h:prefix;
   }
-  if(a.state==="at_cap") return a.max_target_percent!=null?"At auto cap ("+a.max_target_percent+"%)":"At auto cap";
-  if(a.state==="cooldown") return "Auto cooldown";
-  return state(s.charging,"Charging","Not charging");
+  else if(a.state==="at_cap") base=a.max_target_percent!=null?"At auto cap ("+a.max_target_percent+"%)":"At auto cap";
+  else if(a.state==="cooldown") base="Auto cooldown";
+  else base=state(s.charging,"Charging","Not charging");
+  if(s.charging && a?.state!=="stopping"){
+    const extra=[fmtPower(s.power_kw,s.power_source),fmtDuration(s.charge_remain_min)].filter(Boolean);
+    if(extra.length) return base+" · "+extra.join(" · ");
+  }
+  return base;
 }
 function autoDetailText(a){
   const price=a.price_snt!=null?" at "+a.price_snt.toFixed(2)+" snt":"";
@@ -204,6 +222,11 @@ function showStatus(s){
     ["Doors",count("door")],["Windows",count("window")],["Hood",state(s.hood_is_open,"Open","Closed")],
     ["Trunk",state(s.trunk_is_open,"Open","Closed")]]);
   const plugRows=[["Cable",state(s.plugged_in,"Connected","Disconnected")],["Charging",state(s.charging)]];
+  if(s.charging){
+    const pwr=fmtPower(s.power_kw,s.power_source,true), dur=fmtDuration(s.charge_remain_min);
+    if(pwr) plugRows.push(["Charging power",pwr]);
+    if(dur) plugRows.push(["Time remaining",dur+(s.charge_target_percent!=null?" to "+s.charge_target_percent+"%":"")]);
+  }
   if(s.auto?.enabled) plugRows.push(["Auto charge",autoDetailText(s.auto)]);
   plugRows.push(["Estimated range",value(s.range_km," km")]);
   list($("plug"),plugRows);

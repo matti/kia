@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import autocharge
+import chargerate
 import kia
 import parking
 import remote
@@ -28,10 +29,12 @@ def clock():
 
 
 class Service:
-    def __init__(self, credentials, database=parking.DATABASE, auto_path=autocharge.STATE_PATH):
+    def __init__(self, credentials, database=parking.DATABASE,
+                 auto_path=autocharge.STATE_PATH, rate_path=chargerate.STATE_PATH):
         self.credentials = credentials
         self.database = database
         self.auto_path = auto_path
+        self.rate_path = rate_path
         self.failures = 0
         self.next_poll = 0
         self.last_poll = None
@@ -56,7 +59,7 @@ class Service:
         if not autocharge.is_enabled(self.auto_path) or clock() < self.next_auto:
             return
         try:
-            autocharge.run_cycle(io.StringIO(self.credentials), self.auto_path)
+            autocharge.run_cycle(io.StringIO(self.credentials), self.auto_path, rate_path=self.rate_path)
             self.last_auto = datetime.now(HELSINKI).isoformat(timespec="seconds")
             self.auto_failures = 0
             until_quarter = max(30, 905 - (int(time.time()) % 900))
@@ -147,7 +150,8 @@ class Service:
             return {"code": 0, "data": data}
         if args.command == "auto":
             return self._handle_auto(args)
-        reply = kia.execute(args, io.StringIO(self.credentials), self.database, auto_path=self.auto_path)
+        reply = kia.execute(args, io.StringIO(self.credentials), self.database,
+                            auto_path=self.auto_path, rate_path=self.rate_path)
         if (reply.get("code") == 0
                 and (args.command == "status" or (args.command == "charge" and args.action == "status"))
                 and not getattr(args, "cached", False)):

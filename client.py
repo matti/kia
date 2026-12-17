@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from commands import parse_args, plan
-from dashboard import dashboard, format_auto_plain
+from dashboard import dashboard, format_auto_plain, format_duration, format_power
 
 
 def report(data):
@@ -33,9 +33,20 @@ def report(data):
     units = {"power_kw": " kW", "target_celsius": " °C"}
     rows = []
     for key, value in data.items():
+        if key in ("power_source", "charge_target_percent"):
+            continue
         if key == "auto" and isinstance(value, dict):
             if value.get("enabled"):
                 rows.append(("Auto charge", format_auto_plain(value, data.get("battery_percent"))))
+            continue
+        if key == "power_kw":
+            rows.append(("Charging power", format_power(value, data.get("power_source"), verbose=True) or "unknown"))
+            continue
+        if key == "charge_remain_min":
+            dur = format_duration(value)
+            if dur:
+                target = data.get("charge_target_percent")
+                rows.append(("Time remaining", f"{dur} to {target}%" if target is not None else dur))
             continue
         label = labels.get(key, key.replace("_", " ").capitalize())
         if value is None:
@@ -84,6 +95,13 @@ def display(args, data):
             else:
                 text = f"{value}{unit}"
             print(f"{label:14}{text}")
+        if data.get("charging") is True:
+            if data.get("power_kw") is not None:
+                print(f"{'Charge power':14}{format_power(data['power_kw'], data.get('power_source'), verbose=True)}")
+            dur = format_duration(data.get("charge_remain_min"))
+            if dur:
+                target = data.get("charge_target_percent")
+                print(f"{'Time remaining':14}{f'{dur} to {target}%' if target is not None else dur}")
         if isinstance(data.get("auto"), dict) and data["auto"].get("enabled"):
             print(f"{'Auto charge':14}{format_auto_plain(data['auto'], data.get('battery_percent'))}")
         from dashboard import detail_rows

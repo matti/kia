@@ -8,5 +8,6 @@
 !parking.py
 !spot.py
 !autocharge.py
+!chargerate.py
 !server.py
 !commands.py

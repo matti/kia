@@ -172,7 +172,7 @@ def confirm(vm, car, action_id):
     return "unconfirmed"
 
 
-def execute(args, stream, database=None, auto_path=None):
+def execute(args, stream, database=None, auto_path=None, rate_path=None):
     """Validate the selected vehicle, execute once, return a structured result."""
     controlling = False
     try:
@@ -225,14 +225,25 @@ def execute(args, stream, database=None, auto_path=None):
                 or (args.command == "charge" and args.action == "status")
                 or (args.command == "schedule" and not args.action)):
             data = fetch_state(vm, car, args.command, cached=getattr(args, "cached", False))
-            if auto_path is not None and (
-                args.command == "status"
-                or (args.command == "charge" and args.action == "status")
-            ):
-                import autocharge
-                auto = autocharge.evaluate_car(car, auto_path, status_data=data)
-                if auto is not None:
-                    data["auto"] = auto
+            if args.command == "status" or (args.command == "charge" and args.action == "status"):
+                import chargerate
+                rate_obs = {
+                    "charging": data.get("charging"),
+                    "battery_percent": data.get("battery_percent"),
+                    "updated": data.get("updated"),
+                    "power_kw": car.ev_charging_power,
+                    "remain_min": car.ev_estimated_current_charge_duration,
+                    "ac_limit_percent": car.ev_charge_limits_ac,
+                    "dc_limit_percent": car.ev_charge_limits_dc,
+                    "est_fast_min": car.ev_estimated_fast_charge_duration,
+                    "est_std_min": car.ev_estimated_station_charge_duration,
+                }
+                data |= chargerate.record_and_estimate(rate_path, rate_obs)
+                if auto_path is not None:
+                    import autocharge
+                    auto = autocharge.evaluate_car(car, auto_path, status_data=data)
+                    if auto is not None:
+                        data["auto"] = auto
             return {"code": 0, "data": data}
         request = plan(args)
         if args.command == "schedule" and vm.pin:

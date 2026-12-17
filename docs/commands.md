@@ -75,7 +75,9 @@ kia schedule heat off --slot 1
 to read the cached status without waking the car. A single limit applies to both AC and DC.
 With two limits the order is AC then DC. Starting and stopping charging
 does not rewrite the limits or schedule. A missing cable reading does not
-block either request.
+block either request. When Kia Connect does not report live charging power directly,
+`kiad` estimates power from the observed charging rate (or remaining charge time at
+session start) and displays remaining time to the target limit.
 
 `kia spot` fetches public 15-minute Finnish spot electricity prices (VAT included)
 from `api.porssisahko.net` without waking the car or touching Kia Connect.
