@@ -8,6 +8,8 @@ from pathlib import Path
 
 STATE_PATH = Path("/data/charge_rate.json")
 BATTERY_KWH = 64.0
+AC_EFFICIENCY = 0.92
+AC_NET_MAX_KW = 12.0
 MAX_GAP_S = 5400
 WINDOW_S = 1800
 MAX_SESSION_SPAN_S = 7200
@@ -114,42 +116,20 @@ def estimate_from_points(points, battery_kwh=BATTERY_KWH):
     hours = (end["ts"] - start["ts"]) / 3600.0
     if hours <= 0:
         return None
-    kw = ((end["soc"] - start["soc"]) / 100.0 * battery_kwh) / hours
+    net_kw = ((end["soc"] - start["soc"]) / 100.0 * battery_kwh) / hours
+    kw = net_kw / AC_EFFICIENCY if net_kw <= AC_NET_MAX_KW else net_kw
     return round(kw, 1) if MIN_KW <= kw <= MAX_KW else None
 
 
-def estimate_from_eta(soc, remain_min, ac_limit, dc_limit=None,
-                      est_fast=None, est_std=None, battery_kwh=BATTERY_KWH):
-    """Fallback average power (kW) and target SoC from remaining charge duration."""
+def choose_target(remain_min, ac_limit, dc_limit=None, est_fast=None, est_std=None):
+    """Select the active AC or DC target SoC percentage matching remaining charge time."""
     if (ac_limit is not None and dc_limit is not None and ac_limit != dc_limit
             and est_fast is not None and est_std is not None and remain_min is not None):
-        target = dc_limit if abs(remain_min - est_fast) < abs(remain_min - est_std) else ac_limit
-    else:
-        target = ac_limit if ac_limit is not None else dc_limit
-
-    if soc is None or remain_min is None or remain_min < 5 or target is None or target - soc < 3:
-        return None, target
-    kw = ((target - soc) / 100.0 * battery_kwh) / (remain_min / 60.0)
-    return (round(kw, 1), target) if MIN_KW <= kw <= MAX_KW else (None, target)
+        return dc_limit if abs(remain_min - est_fast) < abs(remain_min - est_std) else ac_limit
+    return ac_limit if ac_limit is not None else dc_limit
 
 
-def record_sample(path, obs):
-    """Persist an observation sample for background charging-rate tracking."""
-    if path is None:
-        return
-    points = load_points(path)
-    new_points = update_points(
-        points,
-        parse_ts(obs.get("updated")),
-        obs.get("battery_percent"),
-        obs.get("charging"),
-    )
-    if new_points != points:
-        save_points(path, new_points)
-
-
-def record_and_estimate(path, obs):
-    """Update session history and return charging power (kW) and ETA metadata."""
+def _sync_points(path, obs):
     points = load_points(path) if path is not None else []
     new_points = update_points(
         points,
@@ -159,6 +139,18 @@ def record_and_estimate(path, obs):
     )
     if path is not None and new_points != points:
         save_points(path, new_points)
+    return new_points
+
+
+def record_sample(path, obs):
+    """Persist an observation sample for background charging-rate tracking."""
+    if path is not None:
+        _sync_points(path, obs)
+
+
+def record_and_estimate(path, obs):
+    """Update session history and return charging power (kW) and ETA metadata."""
+    new_points = _sync_points(path, obs)
 
     if obs.get("charging") is not True:
         return {
@@ -172,8 +164,7 @@ def record_and_estimate(path, obs):
     remain_min = (int(raw_remain)
                   if isinstance(raw_remain, (int, float)) and not isinstance(raw_remain, bool) and raw_remain > 0
                   else None)
-    eta_kw, target = estimate_from_eta(
-        obs.get("battery_percent"),
+    target = choose_target(
         remain_min,
         obs.get("ac_limit_percent"),
         obs.get("dc_limit_percent"),
@@ -190,8 +181,6 @@ def record_and_estimate(path, obs):
         rate_kw = estimate_from_points(new_points)
         if rate_kw is not None:
             power_kw, power_source = rate_kw, "rate"
-        elif eta_kw is not None:
-            power_kw, power_source = eta_kw, "eta"
 
     return {
         "power_kw": power_kw,

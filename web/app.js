@@ -149,7 +149,7 @@ function fmtDuration(min){
 function fmtPower(kw,src,verbose=false){
   if(kw==null) return "";
   const base=(src==="car"?"":"~")+Number(kw).toFixed(1)+" kW";
-  if(verbose && (src==="rate" || src==="eta")) return base+" (from "+(src==="rate"?"rate":"ETA")+")";
+  if(verbose && src==="rate") return base+" (from rate)";
   return base;
 }
 function autoHint(a){

@@ -273,8 +273,8 @@ def format_power(kw, source=None, *, verbose=False):
         return None
     prefix = "" if source == "car" else "~"
     base = f"{prefix}{kw:.1f} kW"
-    if verbose and source in ("rate", "eta"):
-        return f"{base} (from {'rate' if source == 'rate' else 'ETA'})"
+    if verbose and source == "rate":
+        return f"{base} (from rate)"
     return base
 
 

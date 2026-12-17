@@ -360,44 +360,46 @@ class CliTest(unittest.TestCase):
         now = self.car.last_updated_at.timestamp() + 60
 
         variants = [
-            dict(base, power_kw=8.5, power_source="rate", charge_remain_min=70, charge_target_percent=80),
-            dict(base, power_kw=7.3, power_source="eta", charge_remain_min=95, charge_target_percent=80),
+            dict(base, power_kw=9.1, power_source="rate", charge_remain_min=70, charge_target_percent=80),
+            dict(base, power_kw=None, power_source=None, charge_remain_min=65, charge_target_percent=80),
             dict(base, power_kw=11.0, power_source="car", charge_remain_min=45, charge_target_percent=80),
-            dict(base, power_kw=7.3, power_source="eta", charge_remain_min=95, charge_target_percent=80,
+            dict(base, power_kw=9.1, power_source="rate", charge_remain_min=65, charge_target_percent=80,
                  auto={"enabled": True, "state": "stopping", "action": "stop", "price_snt": 10.8,
                        "target_percent": 30, "max_target_percent": 80, "need_max_snt": 6.0, "next_start": None}),
         ]
         for payload in variants:
-            expected_pwr = f"{payload['power_kw']:.1f} kW"
-            if payload["power_source"] != "car":
-                expected_pwr = "~" + expected_pwr
+            expected_left = "Charging"
+            if payload["power_kw"] is not None:
+                expected_left = ("~" if payload["power_source"] != "car" else "") + f"{payload['power_kw']:.1f} kW"
             for width in (36, 38, 48, 69, 70, 80, 120):
                 rendered = dashboard(payload, width, now)
                 plain = re.sub(r"\033\[[0-9;]*m", "", rendered)
                 self.assertLess(max(map(len, plain.splitlines())), width)
-                self.assertIn(expected_pwr, plain)
+                self.assertIn(expected_left, plain)
                 if payload["charge_remain_min"] == 70:
                     self.assertIn("1h 10m to 80%", plain)
+                elif payload["charge_remain_min"] == 65:
+                    self.assertIn("1h 05m to 80%", plain)
 
         buf = io.StringIO()
         with redirect_stdout(buf):
             client.display(kia.parse_args(["status", "--plain"]), variants[0])
         plain_status = buf.getvalue()
-        self.assertIn("~8.5 kW (from rate)", plain_status)
+        self.assertIn("~9.1 kW (from rate)", plain_status)
         self.assertIn("1h 10m to 80%", plain_status)
 
         charge_buf = io.StringIO()
         charge_payload = {
             "updated": base["updated"], "battery_percent": 67, "plugged_in": True,
             "charging": True, "ac_limit_percent": 80, "dc_limit_percent": 80,
-            "scheduled": False, "power_kw": 7.3, "power_source": "eta",
-            "charge_remain_min": 95, "charge_target_percent": 80,
+            "scheduled": False, "power_kw": 9.1, "power_source": "rate",
+            "charge_remain_min": 65, "charge_target_percent": 80,
         }
         with redirect_stdout(charge_buf):
             client.display(kia.parse_args(["charge"]), charge_payload)
         charge_out = charge_buf.getvalue()
-        self.assertIn("~7.3 kW (from ETA)", charge_out)
-        self.assertIn("Time remaining  1h 35m to 80%", charge_out)
+        self.assertIn("~9.1 kW (from rate)", charge_out)
+        self.assertIn("Time remaining  1h 05m to 80%", charge_out)
         self.assertNotIn("Power source", charge_out)
         self.assertNotIn("Charge target percent", charge_out)
 
